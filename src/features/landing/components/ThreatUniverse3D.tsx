@@ -299,6 +299,7 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const [activeNode, setActiveNode] = useState<ThreatNodeData | null>(null);
+  const activeNodeRef = useRef<ThreatNodeData | null>(null);
   const [isSupported, setIsSupported] = useState<boolean>(true);
 
   // Keep a stable ref for callback
@@ -308,6 +309,7 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
   }, [onNodeHover]);
 
   const handleNodeChange = useCallback((node: ThreatNodeData | null) => {
+    activeNodeRef.current = node;
     setActiveNode(node);
     if (onNodeHoverRef.current) {
       onNodeHoverRef.current(node);
@@ -345,7 +347,8 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
     const height = container.clientHeight || window.innerHeight;
 
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
-    camera.position.set(0, 0, 18);
+    const initialAspect = width / height;
+    camera.position.set(0, 0, initialAspect < 1 ? 18.0 : 15.8);
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -367,10 +370,9 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
 
-    // Root orbital group for parallax and cinematic tilt
+    // Root orbital group for parallax and centered framing
     const orbitalUniverse = new THREE.Group();
-    // Centered composition naturally framing hero typography and visible behind the SaaS product
-    orbitalUniverse.position.set(0, -0.6, 0);
+    orbitalUniverse.position.set(0, 0, 0);
     scene.add(orbitalUniverse);
 
     // ─── 1. Central Intelligent Threat-Analysis Nucleus ───────────────────────
@@ -378,7 +380,7 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
     orbitalUniverse.add(nucleusGroup);
 
     // Inner Glowing Core Sphere
-    const coreGeo = new THREE.SphereGeometry(0.85, 24, 24);
+    const coreGeo = new THREE.SphereGeometry(0.8, 32, 32);
     const coreMat = new THREE.MeshBasicMaterial({
       color: 0x08b4ed,
       transparent: true,
@@ -387,78 +389,134 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
     const coreMesh = new THREE.Mesh(coreGeo, coreMat);
     nucleusGroup.add(coreMesh);
 
-    // Noble-gas Argon Halo Aura
-    const auraGeo = new THREE.SphereGeometry(1.25, 24, 24);
+    // Smooth Circular Halo Aura
+    const auraGeo = new THREE.SphereGeometry(1.2, 32, 32);
     const auraMat = new THREE.MeshBasicMaterial({
       color: 0x18bfff,
-      wireframe: true,
       transparent: true,
-      opacity: 0.2,
+      opacity: 0.14,
+      depthWrite: false,
     });
     const auraMesh = new THREE.Mesh(auraGeo, auraMat);
     nucleusGroup.add(auraMesh);
 
-    // Geodesic 3D analysis cage
-    const cageGeo = new THREE.IcosahedronGeometry(1.65, 1);
+    // Inner Circular Analysis Arc Ring
+    const cageGeo = new THREE.TorusGeometry(1.55, 0.015, 8, 96, Math.PI * 1.55);
     const cageMat = new THREE.MeshBasicMaterial({
       color: 0x39cfff,
-      wireframe: true,
       transparent: true,
-      opacity: 0.35,
+      opacity: 0.42,
     });
     const cageMesh = new THREE.Mesh(cageGeo, cageMat);
     nucleusGroup.add(cageMesh);
 
-    // Concentric Orbital Gimbal Rings
-    const ringGeo1 = new THREE.TorusGeometry(2.2, 0.015, 8, 80);
+    // Concentric Circular Gimbal Rings (face-on circles)
+    const ringGeo1 = new THREE.TorusGeometry(2.15, 0.015, 8, 96);
     const ringMat1 = new THREE.MeshBasicMaterial({
       color: 0x08b4ed,
       transparent: true,
       opacity: 0.35,
     });
     const gimbalRing1 = new THREE.Mesh(ringGeo1, ringMat1);
-    gimbalRing1.rotation.x = Math.PI / 3;
+    gimbalRing1.rotation.set(0, 0, 0);
     nucleusGroup.add(gimbalRing1);
 
-    const ringGeo2 = new THREE.TorusGeometry(2.8, 0.012, 8, 80);
+    const ringGeo2 = new THREE.TorusGeometry(2.75, 0.012, 8, 96, Math.PI * 1.7);
     const ringMat2 = new THREE.MeshBasicMaterial({
       color: 0xbfc9d5,
       transparent: true,
-      opacity: 0.25,
+      opacity: 0.28,
     });
     const gimbalRing2 = new THREE.Mesh(ringGeo2, ringMat2);
-    gimbalRing2.rotation.y = Math.PI / 4;
+    gimbalRing2.rotation.set(0, 0, Math.PI * 0.4);
     nucleusGroup.add(gimbalRing2);
 
-    // ─── 2. Orbital Guideline Rings ──────────────────────────────────────────
+    // ─── 2. Symmetrical Concentric Circular Orbital Rings ─────────────────────
     const orbitPathGroup = new THREE.Group();
     orbitalUniverse.add(orbitPathGroup);
 
-    const createOrbitLine = (radiusX: number, radiusY: number, rotX: number, rotY: number, color: number, opacity: number) => {
-      const curve = new THREE.EllipseCurve(0, 0, radiusX, radiusY, 0, 2 * Math.PI, false, 0);
-      const points = curve.getPoints(100);
+    const ORBIT_RINGS = [
+      {
+        radius: 3.6,
+        tiltX: 0.0,
+        tiltY: 0.0,
+        tiltZ: 0.0,
+        speed: 0.24,
+        color: 0x08b4ed,
+        opacity: 0.24,
+        desktopCount: 28,
+        mobileCount: 14,
+      },
+      {
+        radius: 5.2,
+        tiltX: 0.0,
+        tiltY: 0.0,
+        tiltZ: 0.0,
+        speed: -0.18,
+        color: 0x39cfff,
+        opacity: 0.22,
+        desktopCount: 44,
+        mobileCount: 22,
+      },
+      {
+        radius: 6.8,
+        tiltX: 0.0,
+        tiltY: 0.0,
+        tiltZ: 0.0,
+        speed: 0.13,
+        color: 0xbfc9d5,
+        opacity: 0.18,
+        desktopCount: 58,
+        mobileCount: 28,
+      },
+      {
+        radius: 8.6,
+        tiltX: 0.0,
+        tiltY: 0.0,
+        tiltZ: 0.0,
+        speed: -0.09,
+        color: 0x08b4ed,
+        opacity: 0.15,
+        desktopCount: 70,
+        mobileCount: 32,
+      },
+    ] as const;
+
+    const orbitGeos: THREE.BufferGeometry[] = [];
+    const orbitMats: THREE.LineBasicMaterial[] = [];
+
+    ORBIT_RINGS.forEach((ring) => {
+      const curve = new THREE.EllipseCurve(
+        0,
+        0,
+        ring.radius,
+        ring.radius,
+        0,
+        2 * Math.PI,
+        false,
+        0
+      );
+      const points = curve.getPoints(128);
       const geometry = new THREE.BufferGeometry().setFromPoints(points);
       const material = new THREE.LineBasicMaterial({
-        color,
+        color: ring.color,
         transparent: true,
-        opacity,
+        opacity: ring.opacity,
       });
-      const ellipse = new THREE.Line(geometry, material);
-      ellipse.rotation.x = rotX;
-      ellipse.rotation.y = rotY;
-      orbitPathGroup.add(ellipse);
-      return ellipse;
-    };
+      orbitGeos.push(geometry);
+      orbitMats.push(material);
 
-    // Multiple inclined orbital paths
-    createOrbitLine(5.5, 5.0, 0.3, 0.2, 0x08b4ed, 0.2);
-    createOrbitLine(8.8, 6.4, -0.4, 0.3, 0x39cfff, 0.18);
-    createOrbitLine(12.5, 10.5, 0.5, -0.25, 0xbfc9d5, 0.12);
-    createOrbitLine(7.8, 7.8, 1.1, 0.4, 0xf5a623, 0.12);
+      const circleLine = new THREE.Line(geometry, material);
+      circleLine.rotation.set(ring.tiltX, ring.tiltY, ring.tiltZ);
+      orbitPathGroup.add(circleLine);
+    });
 
     // ─── 3. Floating Binary Particle System (0 and 1) ─────────────────────────
     const isMobile = width < 768;
-    const PARTICLE_COUNT = isMobile ? 48 : 110;
+    const PARTICLE_COUNT = ORBIT_RINGS.reduce(
+      (sum, ring) => sum + (isMobile ? ring.mobileCount : ring.desktopCount),
+      0
+    );
 
     const atlasTexture = createBinaryAtlas();
     const planeGeo = new THREE.PlaneGeometry(0.5, 0.5);
@@ -489,8 +547,7 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
     // Particle Data Models
     interface ParticleData {
       orbitTrack: number;
-      semiMajor: number;
-      semiMinor: number;
+      radius: number;
       inclinationX: number;
       inclinationY: number;
       inclinationZ: number;
@@ -498,7 +555,6 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
       angularSpeed: number;
       depthOffset: number;
       currentPos: THREE.Vector3;
-      velocity: THREE.Vector3;
       digit: number;
       targetDigit: number;
       transition: number;
@@ -519,96 +575,79 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
     const aPulseArr = new Float32Array(PARTICLE_COUNT);
     const aScaleArr = new Float32Array(PARTICLE_COUNT);
 
-    for (let i = 0; i < PARTICLE_COUNT; i++) {
-      const track = i % 4;
-      let semiMajor = 5.5;
-      let semiMinor = 5.0;
-      let incX = 0.3;
-      let incY = 0.2;
-      let incZ = 0.1;
-      let speed = 0.25;
+    const initPos = new THREE.Vector3();
+    const initEuler = new THREE.Euler();
+    const initQuat = new THREE.Quaternion();
+    const initDummy = new THREE.Object3D();
 
-      if (track === 0) {
-        // Inner fast track
-        semiMajor = 4.8 + Math.random() * 1.5;
-        semiMinor = 4.2 + Math.random() * 1.2;
-        incX = 0.28;
-        incY = 0.22;
-        incZ = -0.15;
-        speed = 0.32 + Math.random() * 0.12;
-      } else if (track === 1) {
-        // Middle counter-clockwise track
-        semiMajor = 8.2 + Math.random() * 2.0;
-        semiMinor = 6.2 + Math.random() * 1.5;
-        incX = -0.38;
-        incY = 0.32;
-        incZ = 0.2;
-        speed = -(0.22 + Math.random() * 0.08);
-      } else if (track === 2) {
-        // Outer halo track
-        semiMajor = 12.0 + Math.random() * 2.5;
-        semiMinor = 10.0 + Math.random() * 2.0;
-        incX = 0.48;
-        incY = -0.28;
-        incZ = 0.35;
-        speed = 0.14 + Math.random() * 0.06;
-      } else {
-        // Transversal inclined cross path
-        semiMajor = 7.5 + Math.random() * 1.8;
-        semiMinor = 7.0 + Math.random() * 1.4;
-        incX = 1.05;
-        incY = 0.42;
-        incZ = -0.5;
-        speed = -(0.26 + Math.random() * 0.1);
+    let particleIdx = 0;
+    ORBIT_RINGS.forEach((ring, trackIdx) => {
+      const countInTrack = isMobile ? ring.mobileCount : ring.desktopCount;
+      const angleStep = (Math.PI * 2) / countInTrack;
+
+      initEuler.set(ring.tiltX, ring.tiltY, ring.tiltZ);
+      initQuat.setFromEuler(initEuler);
+
+      for (let k = 0; k < countInTrack; k++) {
+        const i = particleIdx++;
+        const angle = k * angleStep + (Math.random() - 0.5) * angleStep * 0.28;
+        const radius = ring.radius + (Math.random() - 0.5) * 0.36;
+        const depthOffset = (Math.random() - 0.5) * 0.44;
+
+        initPos.set(Math.cos(angle) * radius, Math.sin(angle) * radius, depthOffset);
+        initPos.applyQuaternion(initQuat);
+
+        const initialDigit = (k + trackIdx) % 2 === 0 ? 1 : 0;
+        const initialColor =
+          initialDigit === 1
+            ? Math.random() > 0.5
+              ? COLOR_CYAN
+              : COLOR_CYAN_ELECTRIC
+            : Math.random() > 0.5
+            ? COLOR_SILVER
+            : COLOR_SILVER_LIGHT;
+
+        const p: ParticleData = {
+          orbitTrack: trackIdx,
+          radius,
+          inclinationX: ring.tiltX,
+          inclinationY: ring.tiltY,
+          inclinationZ: ring.tiltZ,
+          angle,
+          angularSpeed: ring.speed,
+          depthOffset,
+          currentPos: initPos.clone(),
+          digit: initialDigit,
+          targetDigit: initialDigit,
+          transition: 0.0,
+          transitionSpeed: 1.8 + Math.random() * 1.4,
+          switchTimer: 1.5 + Math.random() * 7.0, // Staggered start, no sync
+          color: initialColor.clone(),
+          targetColor: initialColor.clone(),
+          pulse: 0.0,
+          scale: 0.62 + Math.random() * 0.22,
+        };
+
+        particles.push(p);
+
+        initDummy.position.copy(p.currentPos);
+        initDummy.updateMatrix();
+        binaryInstancedMesh.setMatrixAt(i, initDummy.matrix);
+
+        aDigitArr[i] = p.digit;
+        aNextDigitArr[i] = p.targetDigit;
+        aTransitionArr[i] = 0;
+        aColorArr[i * 3 + 0] = p.color.r;
+        aColorArr[i * 3 + 1] = p.color.g;
+        aColorArr[i * 3 + 2] = p.color.b;
+        aTargetColorArr[i * 3 + 0] = p.targetColor.r;
+        aTargetColorArr[i * 3 + 1] = p.targetColor.g;
+        aTargetColorArr[i * 3 + 2] = p.targetColor.b;
+        aPulseArr[i] = 0;
+        aScaleArr[i] = p.scale;
       }
-
-      const initialDigit = Math.random() > 0.48 ? 1 : 0;
-      const initialColor =
-        initialDigit === 1
-          ? Math.random() > 0.5
-            ? COLOR_CYAN
-            : COLOR_CYAN_ELECTRIC
-          : Math.random() > 0.5
-          ? COLOR_SILVER
-          : COLOR_SILVER_LIGHT;
-
-      const p: ParticleData = {
-        orbitTrack: track,
-        semiMajor,
-        semiMinor,
-        inclinationX: incX,
-        inclinationY: incY,
-        inclinationZ: incZ,
-        angle: Math.random() * Math.PI * 2,
-        angularSpeed: speed,
-        depthOffset: (Math.random() - 0.5) * 1.2,
-        currentPos: new THREE.Vector3(),
-        velocity: new THREE.Vector3(),
-        digit: initialDigit,
-        targetDigit: initialDigit,
-        transition: 0.0,
-        transitionSpeed: 1.8 + Math.random() * 1.4,
-        switchTimer: 1.5 + Math.random() * 7.0, // Staggered start, no sync
-        color: initialColor.clone(),
-        targetColor: initialColor.clone(),
-        pulse: 0.0,
-        scale: 0.75 + Math.random() * 0.55,
-      };
-
-      particles.push(p);
-
-      aDigitArr[i] = p.digit;
-      aNextDigitArr[i] = p.targetDigit;
-      aTransitionArr[i] = 0;
-      aColorArr[i * 3 + 0] = p.color.r;
-      aColorArr[i * 3 + 1] = p.color.g;
-      aColorArr[i * 3 + 2] = p.color.b;
-      aTargetColorArr[i * 3 + 0] = p.targetColor.r;
-      aTargetColorArr[i * 3 + 1] = p.targetColor.g;
-      aTargetColorArr[i * 3 + 2] = p.targetColor.b;
-      aPulseArr[i] = 0;
-      aScaleArr[i] = p.scale;
-    }
+    });
+    binaryInstancedMesh.instanceMatrix.needsUpdate = true;
 
     const aDigitAttr = new THREE.InstancedBufferAttribute(aDigitArr, 1);
     const aNextDigitAttr = new THREE.InstancedBufferAttribute(aNextDigitArr, 1);
@@ -676,12 +715,11 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
 
       const color = new THREE.Color(nodeData.colorHex);
 
-      // Core geometric body (octahedron)
-      const octGeo = new THREE.OctahedronGeometry(0.28, 0);
+      // Core circular node
+      const octGeo = new THREE.SphereGeometry(0.22, 20, 20);
       nodeGeos.push(octGeo);
       const octMat = new THREE.MeshBasicMaterial({
         color,
-        wireframe: false,
       });
       nodeMats.push(octMat);
       const octMesh = new THREE.Mesh(octGeo, octMat);
@@ -689,18 +727,17 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
       nodeMeshes.push(octMesh);
       nodeSubGroup.add(octMesh);
 
-      // Delicate wireframe beacon ring around the node
-      const ringG = new THREE.RingGeometry(0.38, 0.44, 16);
+      // Circular beacon ring facing camera around the node
+      const ringG = new THREE.RingGeometry(0.32, 0.38, 28);
       nodeGeos.push(ringG);
       const ringM = new THREE.MeshBasicMaterial({
         color,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.4,
+        opacity: 0.45,
       });
       nodeMats.push(ringM);
       const ringMesh = new THREE.Mesh(ringG, ringM);
-      ringMesh.rotation.x = Math.PI / 2;
       nodeSubGroup.add(ringMesh);
 
       threatGroup.add(nodeSubGroup);
@@ -787,18 +824,24 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     container.addEventListener('pointerleave', handlePointerLeave);
 
+    // Pre-warm shaders on hardware WebGL
+    if (!isSoftwareGl) {
+      renderer.compile(scene, camera);
+    }
+
     // ─── 7. Main Cinematic Animation Loop ────────────────────────────────────
-    let animationFrameId: number;
+    let animationFrameId = 0;
+    let isContextLost = false;
     let lastTime = performance.now();
 
     // Reusable math temporaries outside render loop (Zero GC)
     const _dummy = new THREE.Object3D();
     const _targetPos = new THREE.Vector3();
-    const _deltaVec = new THREE.Vector3();
     const _orbitQuat = new THREE.Quaternion();
     const _euler = new THREE.Euler();
 
     const tick = () => {
+      if (isContextLost) return;
       animationFrameId = requestAnimationFrame(tick);
 
       const now = performance.now();
@@ -808,25 +851,24 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
       const motionFactor = prefersReducedMotion ? 0.2 : 1.0;
 
       // Update time uniform for smooth continuous color swapping of all 0s and 1s
-      binaryMaterial.uniforms.uTime.value = (now * 0.001) * motionFactor;
+      binaryMaterial.uniforms.uTime.value = now * 0.001 * motionFactor;
 
-      // Smooth Parallax Damping
+      // Subtle Parallax Damping (preserves circular ring symmetry)
       currentParallax.x = THREE.MathUtils.damp(currentParallax.x, targetParallax.x, 3.5, dt);
       currentParallax.y = THREE.MathUtils.damp(currentParallax.y, targetParallax.y, 3.5, dt);
 
-      orbitalUniverse.rotation.y = currentParallax.x * 0.35;
-      orbitalUniverse.rotation.x = -currentParallax.y * 0.25;
+      orbitalUniverse.rotation.y = currentParallax.x * 0.08;
+      orbitalUniverse.rotation.x = -currentParallax.y * 0.06;
 
-      // Nucleus slow breathing and rotation
+      // Nucleus slow breathing and circular ring rotation
       const pulseTime = now * 0.002 * motionFactor;
       const coreScale = 1.0 + Math.sin(pulseTime * 1.5) * 0.08;
       coreMesh.scale.set(coreScale, coreScale, coreScale);
 
-      cageMesh.rotation.x += 0.15 * dt * motionFactor;
-      cageMesh.rotation.y += 0.22 * dt * motionFactor;
+      cageMesh.rotation.z += 0.22 * dt * motionFactor;
 
       gimbalRing1.rotation.z += 0.18 * dt * motionFactor;
-      gimbalRing2.rotation.x -= 0.14 * dt * motionFactor;
+      gimbalRing2.rotation.z -= 0.14 * dt * motionFactor;
 
       dustParticles.rotation.y += 0.03 * dt * motionFactor;
 
@@ -838,15 +880,20 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
         if (intersects.length > 0) {
           const hit = intersects[0].object as THREE.Mesh;
           const hitData = hit.userData.nodeData as ThreatNodeData;
-          if (activeNode?.id !== hitData.id) {
+          if (activeNodeRef.current?.id !== hitData.id) {
             handleNodeChange(hitData);
           }
-          hit.scale.set(1.4, 1.4, 1.4);
+          for (let n = 0; n < nodeMeshes.length; n++) {
+            const mesh = nodeMeshes[n];
+            mesh.scale.setScalar(mesh === hit ? 1.4 : 1.0);
+          }
         } else {
-          if (activeNode !== null) {
+          if (activeNodeRef.current !== null) {
             handleNodeChange(null);
           }
-          nodeMeshes.forEach((m) => m.scale.set(1.0, 1.0, 1.0));
+          for (let n = 0; n < nodeMeshes.length; n++) {
+            nodeMeshes[n].scale.setScalar(1.0);
+          }
         }
       }
 
@@ -878,22 +925,22 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
       for (let i = 0; i < PARTICLE_COUNT; i++) {
         const p = particles[i];
 
-        // Orbit progression
+        // Uniform circular orbit progression
         p.angle += p.angularSpeed * dt * 0.35 * motionFactor;
 
-        // Base elliptical coordinate
-        const unrotatedX = Math.cos(p.angle) * p.semiMajor;
-        const unrotatedY = Math.sin(p.angle) * p.semiMinor;
-        const unrotatedZ = p.depthOffset;
+        // Base circular coordinate on the shared ring plane
+        _targetPos.set(
+          Math.cos(p.angle) * p.radius,
+          Math.sin(p.angle) * p.radius,
+          p.depthOffset
+        );
 
-        _targetPos.set(unrotatedX, unrotatedY, unrotatedZ);
-
-        // Apply 3D track inclination
+        // Apply symmetrical 3D track inclination
         _euler.set(p.inclinationX, p.inclinationY, p.inclinationZ);
         _orbitQuat.setFromEuler(_euler);
         _targetPos.applyQuaternion(_orbitQuat);
 
-        // Spring / Damping for displacement
+        // Smooth damping along the orbital ring
         p.currentPos.x = THREE.MathUtils.damp(p.currentPos.x, _targetPos.x, 6.0, dt);
         p.currentPos.y = THREE.MathUtils.damp(p.currentPos.y, _targetPos.y, 6.0, dt);
         p.currentPos.z = THREE.MathUtils.damp(p.currentPos.z, _targetPos.z, 6.0, dt);
@@ -905,14 +952,12 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
         // Independent 0 <-> 1 Digit Switching Logic
         p.switchTimer -= dt;
         if (p.switchTimer <= 0) {
-          // Trigger switch to opposite binary character
           const nextVal = p.digit === 0 ? 1 : 0;
           p.targetDigit = nextVal;
           p.digit = nextVal;
           p.transition = 0.0;
-          p.switchTimer = 3.5 + Math.random() * 8.5; // Next switch in 3.5-12s (independent)
+          p.switchTimer = 3.5 + Math.random() * 8.5;
 
-          // Smooth color transition
           if (nextVal === 1) {
             p.targetColor = Math.random() > 0.4 ? COLOR_CYAN : COLOR_CYAN_ELECTRIC;
           } else {
@@ -934,7 +979,6 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
           aTransitionArr[i] = p.transition;
           needsTransitionUpdate = true;
 
-          // Organic illumination pulse bell-curve: sin(pi * t)
           p.pulse = Math.sin(Math.PI * p.transition);
           aPulseArr[i] = p.pulse;
           needsPulseUpdate = true;
@@ -966,9 +1010,23 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
       }
       if (needsPulseUpdate) aPulseAttr.needsUpdate = true;
 
-      // Render Scene
       renderer.render(scene, camera);
     };
+
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      isContextLost = true;
+      cancelAnimationFrame(animationFrameId);
+    };
+
+    const handleContextRestored = () => {
+      isContextLost = false;
+      lastTime = performance.now();
+      animationFrameId = requestAnimationFrame(tick);
+    };
+
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
     animationFrameId = requestAnimationFrame(tick);
 
@@ -977,7 +1035,9 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
       if (!container) return;
       const w = container.clientWidth || window.innerWidth;
       const h = container.clientHeight || window.innerHeight;
-      camera.aspect = w / h;
+      const nextAspect = w / h;
+      camera.aspect = nextAspect;
+      camera.position.z = nextAspect < 1 ? 18.0 : 15.8;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
@@ -990,6 +1050,8 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
       cancelAnimationFrame(animationFrameId);
       window.removeEventListener('pointermove', handlePointerMove);
       container.removeEventListener('pointerleave', handlePointerLeave);
+      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
       resizeObserver.disconnect();
 
       // Dispose Geometries
@@ -998,6 +1060,7 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
       cageGeo.dispose();
       ringGeo1.dispose();
       ringGeo2.dispose();
+      orbitGeos.forEach((g) => g.dispose());
       planeGeo.dispose();
       dustGeo.dispose();
       packetGeo.dispose();
@@ -1010,6 +1073,7 @@ export const ThreatUniverse3D: React.FC<ThreatUniverse3DProps> = ({
       cageMat.dispose();
       ringMat1.dispose();
       ringMat2.dispose();
+      orbitMats.forEach((m) => m.dispose());
       binaryMaterial.dispose();
       dustMat.dispose();
       packetMat.dispose();
