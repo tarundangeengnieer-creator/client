@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useUI } from '../../../stores/ui-store.ts';
-import { investigatorStore } from '../../../stores/investigator-store.ts';
-import { AIMessage, AIMessageProps } from './AIMessage.tsx';
+import { apiClient } from '../../../api/client.ts';
+import { ENDPOINTS } from '../../../api/endpoints.ts';
+import type { ReasoningResult } from '../../../contracts/backend.ts';
+import { AIMessage } from './AIMessage.tsx';
 import { AIInput } from './AIInput.tsx';
 import { AIContext } from './AIContext.tsx';
 import { AISuggestedPrompts } from './AISuggestedPrompts.tsx';
@@ -15,107 +16,56 @@ interface ChatMessage {
   timestamp: string;
 }
 
-export const AIChat: React.FC = () => {
-  const ui = useUI();
-  const invState = investigatorStore.getSnapshot();
+export const AIChat: React.FC<{ caseId: string | null }> = ({ caseId }) => {
   
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Derive Context
-  const getContextType = () => {
-    if (ui.currentPath.startsWith('/hunting')) return 'threat-intel';
-    if (ui.currentPath.startsWith('/graph')) return 'graph';
-    if (ui.currentPath.startsWith('/case') || ui.activeCaseId) return 'workspace';
-    return 'global';
-  };
-  
-  const contextType = getContextType();
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), [messages]);
 
-  // Initial Welcome Message
-  useEffect(() => {
-    if (messages.length === 0) {
-      setMessages([
-        {
-          id: '1',
-          role: 'system',
-          content: 'AShieldER Investigation Assistant online. Context tracking enabled. Strict evidence grounding enforced.',
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        }
-      ]);
-    }
-  }, [messages.length]);
-
-  // Auto-scroll
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
-
-  const getSuggestedPrompts = () => {
-    switch (contextType) {
-      case 'workspace':
-        return [
-          'Summarize this case',
-          'Extract all IOCs',
-          'Is this a known phishing pattern?',
-        ];
-      case 'threat-intel':
-        return [
-          'What is the reputation of this IP?',
-          'Correlate this domain with known campaigns',
-        ];
-      case 'graph':
-        return [
-          'Find shortest path to known malicious node',
-          'Identify central cluster',
-        ];
-      default:
-        return [
-          'What cases need immediate attention?',
-          'Show system health summary',
-        ];
-    }
-  };
-
-  const handleSend = (text: string) => {
-    const newUserMsg: ChatMessage = {
-      id: Date.now().toString(),
-      role: 'user',
-      content: text,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
-    setMessages((prev) => [...prev, newUserMsg]);
+  const handleSend = async (text: string) => {
+    if (!caseId || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const id = String(Date.now());
+    setMessages(current => [...current, { id, role: 'user', content: text, timestamp }]);
     setIsProcessing(true);
 
-    // Mock AI Response
-    setTimeout(() => {
-      const newAiMsg: ChatMessage = {
-        id: (Date.now() + 1).toString(),
-        role: 'assistant',
-        content: (
-          <div className="space-y-3">
-            <p className="font-semibold text-slate-800 dark:text-slate-100 mb-1">
-              Analysis Results
-            </p>
-            <p>
-              Based on the context, I've cross-referenced the provided information. 
-              The payload delivery mechanism aligns with known patterns.
-            </p>
-            <div className="flex flex-wrap gap-2 mt-2">
-              <EvidenceReference evidenceId="EV-8821" title="Suspicious Attachment" size="sm" />
-              <EvidenceReference evidenceId="EV-8822" title="Header Analysis" size="sm" />
+    let content: React.ReactNode;
+    try {
+      const response = await apiClient.post<
+        { reasoning_status: 'available'; reasoning_result: ReasoningResult } |
+        { reasoning_status: 'unavailable'; reason: string }
+      >(ENDPOINTS.INVESTIGATION_REASON(caseId), { user_query: text.slice(0, 1000) }, {
+        signal: controller.signal, timeoutMs: 45000,
+      });
+      if (response.reasoning_status === 'available') {
+        const result = response.reasoning_result;
+        content = (
+          <div className="space-y-2 whitespace-pre-wrap">
+            <p className="font-semibold">{result.summary}</p>
+            {result.explanation && <p>{result.explanation}</p>}
+            <div className="flex flex-wrap gap-2">
+              {result.supporting_evidence_ids.map(evidenceId => (
+                <EvidenceReference key={evidenceId} evidenceId={evidenceId} title={evidenceId} size="sm" />
+              ))}
             </div>
-            <p className="mt-2 text-slate-600 dark:text-slate-400">
-              Recommendation: Isolate the affected endpoint and update firewall rules to block the associated IP.
-            </p>
           </div>
-        ),
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      };
-      setMessages((prev) => [...prev, newAiMsg]);
-      setIsProcessing(false);
-    }, 1500);
+        );
+      } else {
+        content = response.reason || 'Case reasoning is unavailable.';
+      }
+    } catch (failure) {
+      content = failure instanceof Error ? failure.message : 'Could not analyze this case.';
+    }
+    if (controller.signal.aborted) return;
+    request.current = null;
+    setMessages(current => [...current, { id: id + '-answer', role: 'assistant', content, timestamp }]);
+    setIsProcessing(false);
   };
 
   const handleClear = () => {
@@ -125,17 +75,15 @@ export const AIChat: React.FC = () => {
   return (
     <div className="flex flex-col h-full bg-slate-50 dark:bg-[#070b14]">
       {/* Context Banner */}
-      <AIContext 
-        type={contextType} 
-        caseId={ui.activeCaseId || undefined} 
-        entityName={invState.selectedEntity?.value} 
-      />
+      <AIContext type={caseId ? 'workspace' : 'global'} caseId={caseId || undefined} />
 
       {/* Header Actions */}
       <div className="flex justify-between items-center px-4 py-2 border-b border-slate-200 dark:border-slate-800">
         <span className="text-[11px] font-mono text-slate-500 uppercase">Chat History</span>
         <button
           onClick={handleClear}
+          disabled={isProcessing}
+          aria-label="Clear conversation"
           className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded transition-colors"
           title="Clear Conversation"
         >
@@ -159,8 +107,12 @@ export const AIChat: React.FC = () => {
 
       {/* Input Area */}
       <div className="p-4 bg-white dark:bg-[#0b1329] border-t border-slate-200 dark:border-slate-800">
-        <AISuggestedPrompts prompts={getSuggestedPrompts()} onSelect={handleSend} />
-        <AIInput onSend={handleSend} isProcessing={isProcessing} />
+        {caseId ? (
+          <>
+            {!isProcessing && <AISuggestedPrompts prompts={['Summarize this case', 'Explain the strongest evidence']} onSelect={handleSend} />}
+            <AIInput onSend={handleSend} isProcessing={isProcessing} />
+          </>
+        ) : <p className="text-sm text-slate-600 dark:text-slate-400">Open an investigation to ask about its evidence.</p>}
       </div>
     </div>
   );

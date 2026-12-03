@@ -6,6 +6,8 @@ import { cn } from '../../../lib/utils.ts';
 
 export const AIAssistantDrawer: React.FC = () => {
   const ui = useUI();
+  const caseId = ui.currentPath.startsWith('/case/') ? ui.currentPath.split('/')[2] : null;
+  if (!ui.isCopilotOpen) return null;
 
   return (
     <>
@@ -57,7 +59,7 @@ export const AIAssistantDrawer: React.FC = () => {
 
         {/* Chat Area */}
         <div className="flex-1 overflow-hidden min-h-0">
-          <AIChat />
+          <AIChat key={caseId || 'global'} caseId={caseId} />
         </div>
       </aside>
     </>

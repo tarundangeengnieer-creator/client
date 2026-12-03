@@ -27,9 +27,9 @@ import type {
   GeographicActivityHop,
   ThreatIntelEnrichment,
 } from '../domain/investigator.ts';
+import { NotFoundError } from './errors.ts';
 import { apiClient } from './client.ts';
 import { ENDPOINTS } from './endpoints.ts';
-import { ENV } from '../config/env.ts';
 import {
   mapCaseList,
   mapCase,
@@ -147,9 +147,10 @@ export class RestInvestigatorRepository implements InvestigatorRepository {
 
   async getEvidence(evidenceId: string, _tenantId: string): Promise<InvestigatorEvidence | null> {
     try {
-      return null;
-    } catch {
-      return null;
+      return mapEvidence(await apiClient.get<unknown>(ENDPOINTS.EVIDENCE_DETAIL(evidenceId)));
+    } catch (error) {
+      if (error instanceof NotFoundError) return null;
+      throw error;
     }
   }
 
@@ -217,7 +218,7 @@ export class RestInvestigatorRepository implements InvestigatorRepository {
     _tenantId: string,
   ): Promise<ThreatIntelEnrichment | null> {
     try {
-      const raw = await apiClient.get<unknown>(ENDPOINTS.THREAT_INTEL(indicator));
+      const raw = await apiClient.post<unknown>(ENDPOINTS.THREAT_INTEL_LOOKUP, { indicator });
       return mapThreatIntel(raw);
     } catch {
       return null;
@@ -247,23 +248,11 @@ export class RestInvestigatorRepository implements InvestigatorRepository {
     caseId: string,
     _tenantId: string,
   ): Promise<{ reportId: string; downloadUrl: string; generatedAt: string }> {
-    try {
-      const artifact = await apiClient.get<{ download_url: string; eml_sha256: string }>(
-        ENDPOINTS.INVESTIGATION_ARTIFACT(caseId),
-      );
-      return {
-        reportId: `report-${caseId}`,
-        downloadUrl: artifact.download_url,
-        generatedAt: new Date().toISOString(),
-      };
-    } catch {
-      const baseUrl = ENV.API_BASE_URL || window.location.origin;
-      const reportUrl = `${baseUrl.replace(/\/$/, '')}${ENDPOINTS.INVESTIGATION_REPORT(caseId)}`;
-      return {
-        reportId: `report-${caseId}`,
-        downloadUrl: reportUrl,
-        generatedAt: new Date().toISOString(),
-      };
-    }
+    const report = await apiClient.get<{ generated_at: string }>(ENDPOINTS.INVESTIGATION_REPORT(caseId));
+    return {
+      reportId: `ashielder-report-${caseId}`,
+      downloadUrl: URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' })),
+      generatedAt: report.generated_at,
+    };
   }
 }

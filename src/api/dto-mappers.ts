@@ -234,7 +234,7 @@ export function mapEvidence(raw: unknown): InvestigatorEvidence {
       note: a.note,
     })),
     weight: 1,
-    confidence: b.confidence ?? 50,
+    confidence: (b.confidence ?? 0) * 100,
   };
 }
 
@@ -450,10 +450,11 @@ export function mapThreatIntel(raw: unknown): ThreatIntelEnrichment {
   const b = raw as BackendThreatIntel;
   return {
     indicator: b.indicator ?? '',
-    type: (b.indicator_type as ThreatIntelEnrichment['type']) ?? 'ip',
+    type: (b.indicator_type?.toLowerCase() as ThreatIntelEnrichment['type']) ?? 'ip',
     source: (b.sources && b.sources.length > 0) ? b.sources[0] : 'Unknown',
-    reputation: (b.verdict as ThreatIntelEnrichment['reputation']) ?? 'NEUTRAL',
-    confidence: b.confidence ?? 50,
+    reputation: b.verdict === 'MALICIOUS' || b.verdict === 'SUSPICIOUS' || b.verdict === 'CLEAN'
+      ? b.verdict : 'NEUTRAL',
+    confidence: (b.confidence ?? 0) * 100,
     summary: b.note ?? '',
     tags: b.tags ?? [],
   };

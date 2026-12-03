@@ -29,7 +29,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   }, []);
 
   return (
-    <div className="h-screen w-screen flex bg-[#0b1329] dark:bg-[#050811] overflow-hidden font-sans select-none antialiased print:h-auto print:w-auto print:overflow-visible print:bg-white print:block">
+    <div className="h-screen w-screen flex bg-[#0b1329] dark:bg-[#050811] overflow-hidden font-sans antialiased print:h-auto print:w-auto print:overflow-visible print:bg-white print:block">
+      <a href="#workspace-content" className="sr-only rounded bg-sky-700 px-4 py-2 text-white focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100]">Skip to workspace content</a>
       {/* Mobile Sidebar Overlay Backdrop */}
       {ui.isMobileSidebarOpen && (
         <div
@@ -47,7 +48,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         {/* Main Content Column (TopBar + Scrollable View Area) */}
         <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
           <AppTopBar />
-          <main tabIndex={-1} className="flex-1 overflow-y-auto min-w-0 bg-[#f4f7fb] dark:bg-[#070b14] relative print:overflow-visible print:bg-white print:h-auto focus:outline-none outline-none">
+          <main id="workspace-content" tabIndex={-1} className="flex-1 overflow-y-auto min-w-0 bg-[#f4f7fb] dark:bg-[#070b14] relative print:overflow-visible print:bg-white print:h-auto focus:outline-none outline-none">
             {children}
           </main>
         </div>

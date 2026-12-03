@@ -1,7 +1,8 @@
+import { ENV } from '../../config/env.ts';
 import React, { useEffect, useRef, useCallback } from 'react';
 import { useCases, casesStore, RiskFilter, ConfidenceFilter, SortField } from '../../stores/cases-store.ts';
 import { useUI, uiStore } from '../../stores/ui-store.ts';
-import { useAuth } from '../../stores/auth-store.ts';
+import { authStore, useAuth } from '../../stores/auth-store.ts';
 import { CaseViewModel, TableDensityMode } from '../../domain/case.ts';
 import { Verdict, InvestigationStatus, Recommendation } from '../../contracts/backend.ts';
 import { useCapabilities } from '../auth/capabilities.ts';
@@ -47,12 +48,15 @@ export const CaseInboxPage: React.FC = () => {
   // Load real cases from backend when the inbox mounts
   useEffect(() => {
     const tenantId = auth.currentTenant?.id;
-    if (!tenantId) return;
+    const userId = auth.currentUser?.id;
+    if (!tenantId || !userId) return;
 
     // Use the investigator repository to fetch live cases and sync to casesStore
     import('../../api/investigator-repository.ts').then(({ investigatorRepo }) => {
       investigatorRepo.getCases(tenantId).then((investigatorCases) => {
-        if (!investigatorCases || investigatorCases.length === 0) return;
+        const currentAuth = authStore.getSnapshot();
+        if (currentAuth.currentUser?.id !== userId || currentAuth.currentTenant?.id !== tenantId) return;
+        if (!investigatorCases.length) return;
         // Convert InvestigatorCase → CaseViewModel and add to casesStore
         investigatorCases.forEach((ic) => {
           const caseVm: CaseViewModel = {
@@ -81,7 +85,7 @@ export const CaseInboxPage: React.FC = () => {
         console.warn('[CaseInboxPage] Backend case loading failed, showing local cache:', err);
       });
     });
-  }, [auth.currentTenant?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [auth.currentTenant?.id, auth.currentUser?.id]);
 
   // Open workspace for a case
   const handleOpenWorkspace = useCallback((caseItem: CaseViewModel) => {
@@ -409,7 +413,7 @@ export const CaseInboxPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2">
-            {capabilities.canManageCases && <>
+            {ENV.LOCAL_DEMO && capabilities.canManageCases && <>
             {/* Standard Danger Button */}
             <button
               type="button"

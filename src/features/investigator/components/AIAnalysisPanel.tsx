@@ -66,6 +66,20 @@ export const AIAnalysisPanel: React.FC = () => {
     if (!caseId) return null;
     const { apiClient } = await import("../../../api/client.ts");
     const { ENDPOINTS } = await import("../../../api/endpoints.ts");
+    const { casesStore } = await import("../../../stores/cases-store.ts");
+
+    // Build investigation context for demo mode (backend reads this as POST body)
+    const investigation = casesStore.getInvestigation(caseId);
+    const demoContext = investigation ? {
+      risk_score: investigation.risk_score,
+      confidence: investigation.confidence,
+      verdict: investigation.verdict,
+      risk_reasons: investigation.risk_reasons ?? [],
+      tools_used: investigation.tools_used ?? [],
+      analysis_layers: investigation.analysis_layers ?? [],
+      investigation_hypothesis: investigation.investigation_hypothesis ?? "",
+      user_query: question,
+    } : { user_query: question };
 
     const raw = await apiClient.post<{
       reasoning_status: string;
@@ -78,7 +92,7 @@ export const AIAnalysisPanel: React.FC = () => {
         escalation_required?: boolean;
       };
       reason?: string;
-    }>(ENDPOINTS.INVESTIGATION_REASON(caseId));
+    }>(ENDPOINTS.INVESTIGATION_REASON(caseId), demoContext);
 
     if (raw.reasoning_status !== "available" || !raw.reasoning_result) {
       throw new Error(raw.reason ?? "AI reasoning unavailable");
@@ -102,7 +116,7 @@ export const AIAnalysisPanel: React.FC = () => {
       response: parts.join("\n") || "No response generated.",
       evidenceCount: caseEvidence.length || 0,
       evidenceIds: caseEvidence.slice(0, 3).map((e) => e.evidence_id),
-      sources: ["Backend Reasoning Engine", "Groq LLM", "Persisted Evidence Snapshot"],
+      sources: ["Backend Reasoning Engine", "Groq LLM", "Investigation Snapshot"],
       fromBackend: true,
     };
   };

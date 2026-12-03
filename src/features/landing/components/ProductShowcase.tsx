@@ -5,7 +5,7 @@ import { MitreBadge } from '../../../components/ui/MitreBadge.tsx';
 import { ProvenanceLabel } from '../../../components/ui/ProvenanceLabel.tsx';
 import { Button } from '../../../components/ui/Button.tsx';
 import { uiStore } from '../../../stores/ui-store.ts';
-import { useAuth, authStore } from '../../../stores/auth-store.ts';
+import { useAuth } from '../../../stores/auth-store.ts';
 import {
   SIMULATION_SCENARIOS,
   SimulationScenarioId,
@@ -335,18 +335,13 @@ export const ProductShowcase: React.FC = () => {
     }
   };
 
-  const handleLaunchLiveWorkspace = async () => {
-    if (!auth.isAuthenticated) {
-      await authStore.login('investigator@ashielder.io', 'demo');
-    }
-    uiStore.navigate('/overview');
+  const handleLaunchLiveWorkspace = () => {
+    uiStore.navigate(auth.isAuthenticated ? '/overview' : '/login');
   };
 
-  const handleAnalyzeRealEmail = async () => {
-    if (!auth.isAuthenticated) {
-      await authStore.login('investigator@ashielder.io', 'demo');
-    }
-    uiStore.openWorkflowModal('eml');
+  const handleAnalyzeRealEmail = () => {
+    if (auth.isAuthenticated) uiStore.openWorkflowModal('eml');
+    else uiStore.navigate('/login');
   };
 
   const unlockedNodes = useMemo(
@@ -392,7 +387,7 @@ export const ProductShowcase: React.FC = () => {
   return (
     <section
       id="technology"
-      className="py-20 px-4 sm:px-6 border-t border-slate-800/60"
+      className="scroll-mt-16 py-20 px-4 sm:px-6 border-t border-slate-800/60"
       aria-labelledby="showcase-heading"
     >
       <div className="max-w-7xl mx-auto">
@@ -403,11 +398,11 @@ export const ProductShowcase: React.FC = () => {
           id="showcase-heading"
           className="text-3xl sm:text-4xl font-black text-white tracking-tight max-w-2xl leading-tight mb-4"
         >
-          Built for Real Investigations.
+          Explore a Sample Investigation
         </h2>
         <p className="text-slate-400 text-base max-w-xl mb-10 leading-relaxed">
-          Experience the AShieldER investigator workbench. Switch threat scenarios, replay the
-          forensic pipeline step by step, and inspect live entity relationships.
+          Replay simulated cases step by step and inspect their sample evidence, timeline,
+          and entity relationships.
         </p>
 
         {/* Simulated SaaS Product Workbench Frame (div:nth-of-type(1)) */}

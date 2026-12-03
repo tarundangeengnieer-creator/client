@@ -1,19 +1,7 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# ASHielder forensic workstation
 
-# Run and deploy your AI Studio app
+The React workstation consumes the ASHielder FastAPI backend. With Node.js 24 installed, use `npm ci` to install dependencies, `npm run dev` for development, and `npm run build` for static assets. Start the backend before using sign-in or case features.
 
-This contains everything you need to run your app locally.
-https://ai.studio/apps/46cbd628-708b-47bd-9306-1c407fe4adfa
+`npm test` executes the frontend's test groups. `npm run lint` checks all TypeScript. The browser smoke test and PostgreSQL deployment instructions are in the backend README.
 
-## Run Locally
-
-**Prerequisites:**  Node.js
-
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+GitHub Actions checks the npm lockfile, TypeScript, tests, and production build on pull requests to `main`. Vercel uses the same npm install and build commands. For a separately hosted API, set `VITE_API_BASE_URL` to its public HTTPS origin in the Vercel environment for that deployment. Allow the exact workstation origin in the backend CORS settings. Enable `VITE_GMAIL_PILOT` for deployments with Gmail OAuth configured on the API.

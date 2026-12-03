@@ -1,3 +1,7 @@
+import { useCapabilities } from '../../features/auth/capabilities.ts';
+import { GMAIL_ROUTE } from '../../features/gmail/gmail-api.ts';
+import { useGmailAlerts } from '../../features/gmail/useGmailAlerts.ts';
+import { ENV } from '../../config/env.ts';
 import React, { useState, useRef, useEffect } from 'react';
 import { useUI, uiStore } from '../../stores/ui-store.ts';
 import { casesStore } from '../../stores/cases-store.ts';
@@ -38,6 +42,7 @@ interface NotificationItem {
   unread: boolean;
   caseId?: string;
   path?: string;
+  gmailId?: string;
 }
 
 interface TenantItem {
@@ -49,8 +54,10 @@ interface TenantItem {
 }
 
 export const AppTopBar: React.FC = () => {
+  const capabilities = useCapabilities();
   const ui = useUI();
   const auth = useAuth();
+  const gmail = useGmailAlerts(auth.token);
   
   // Dropdown states
   const [showNotifications, setShowNotifications] = useState(false);
@@ -160,12 +167,27 @@ export const AppTopBar: React.FC = () => {
   const isCaseDetail = ui.currentPath.startsWith('/case');
   const isInbox = ui.currentPath === '/inbox' || ui.currentPath === '/cases';
   const isOverview = ui.currentPath === '/overview';
+  const isGmail = ENV.GMAIL_PILOT && (ui.currentPath === GMAIL_ROUTE || ui.currentPath.startsWith(GMAIL_ROUTE + '/'));
   const isInvestigation = ui.currentPath.startsWith('/investigation') || ui.currentPath === '/ingest';
 
   const activeCaseId = ui.activeCaseId || 'A2291';
   const activeTenant = tenants.find((t) => t.id === activeTenantId) || tenants[0];
-  const unreadCount = notifications.filter((n) => n.unread).length;
-  const filteredNotifications = notifFilter === 'unread' ? notifications.filter((n) => n.unread) : notifications;
+  const displayedNotifications: NotificationItem[] = ENV.GMAIL_PILOT ? gmail.alerts.map((alert) => ({
+    id: 'gmail-' + alert.message_id,
+    title: alert.subject,
+    message: alert.findings
+      .filter((finding, index, all) => all.findIndex((item) => item.type === finding.type) === index)
+      .slice(0, 2).map((finding) => finding.label).join(' | '),
+    time: new Date(alert.created_ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
+    unread: alert.unread,
+    type: alert.verdict === 'MALICIOUS' ? 'critical' : 'warning',
+    path: GMAIL_ROUTE + '/' + encodeURIComponent(alert.message_id),
+    gmailId: alert.message_id,
+  })) : ENV.LOCAL_DEMO ? notifications : [];
+  const unreadCount = displayedNotifications.filter((item) => item.unread).length;
+  const filteredNotifications = notifFilter === 'unread'
+    ? displayedNotifications.filter((item) => item.unread)
+    : displayedNotifications;
 
   const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
@@ -174,15 +196,17 @@ export const AppTopBar: React.FC = () => {
 
   // Notification actions
   const markAllRead = () => {
+    if (ENV.GMAIL_PILOT) {
+      void gmail.markRead();
+      return;
+    }
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
     uiStore.addToast('info', 'All notifications marked as read');
   };
 
   const handleNotificationClick = (item: NotificationItem) => {
-    // Mark as read
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === item.id ? { ...n, unread: false } : n))
-    );
+    if (item.gmailId) void gmail.markRead(item.gmailId);
+    else setNotifications((prev) => prev.map((n) => n.id === item.id ? { ...n, unread: false } : n));
     setShowNotifications(false);
 
     if (item.path) {
@@ -240,7 +264,7 @@ export const AppTopBar: React.FC = () => {
           <Menu className="w-5 h-5" />
         </button>
 
-        {ui.currentPath.startsWith('/investigator') ? (
+        {isGmail ? null : ui.currentPath.startsWith('/investigator') ? (
           <div className="min-w-0">
             <span className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2 truncate">
               Investigator Workspace
@@ -312,17 +336,25 @@ export const AppTopBar: React.FC = () => {
         </div>
 
         {/* Analyze Email Action */}
+        {ENV.GMAIL_PILOT && (
+          <button type="button" onClick={() => uiStore.navigate(GMAIL_ROUTE)}
+            className="rounded-md px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-500/10 dark:text-sky-300">
+            Gmail inbox
+          </button>
+        )}
+        {capabilities.canCreateInvestigation && (
         <button
           id="header-analyze-email-btn"
           type="button"
           onClick={() => uiStore.openWorkflowModal('eml')}
           className="relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white transition-all cursor-pointer font-semibold text-xs shadow-xs"
-          title="Analyze Email & Launch Forensic Pipeline"
-          aria-label="Analyze Email"
+          title="Analyze an email or scan a message"
+          aria-label="Analyze Message"
         >
           <Search className="w-3.5 h-3.5 text-sky-200 shrink-0" />
-          <span className="hidden sm:inline">Analyze Email</span>
+          <span className="hidden sm:inline">Analyze Message</span>
         </button>
+        )}
 
         {/* AI Copilot Button */}
         <button
@@ -383,11 +415,11 @@ export const AppTopBar: React.FC = () => {
           </button>
 
           {showNotifications && (
-            <div className="absolute right-0 top-full mt-2 w-84 sm:w-96 bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl z-30 text-xs overflow-hidden animate-fadeIn">
+            <div className="fixed inset-x-3 top-14 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl z-30 text-xs overflow-hidden animate-fadeIn">
               {/* Notifications Header */}
               <div className="p-3 bg-slate-50/80 dark:bg-[#090e1c] border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="font-bold text-slate-900 dark:text-slate-100 text-sm">Notifications</span>
+                  <span className="font-bold text-slate-900 dark:text-slate-100 text-sm">{ENV.LOCAL_DEMO ? 'Sample alerts' : 'Notifications'}</span>
                   {unreadCount > 0 && (
                     <span className="bg-transparent border border-blue-500/30 text-blue-600 dark:text-blue-400 text-[10px] font-bold px-1.5 py-0.5 rounded-full">
                       {unreadCount} new
@@ -416,7 +448,7 @@ export const AppTopBar: React.FC = () => {
                       : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-300'
                   }`}
                 >
-                  All ({notifications.length})
+                  All ({displayedNotifications.length})
                 </button>
                 <button
                   type="button"
@@ -436,14 +468,13 @@ export const AppTopBar: React.FC = () => {
                 {filteredNotifications.length === 0 ? (
                   <div className="py-8 text-center text-slate-400 dark:text-slate-500">
                     <CheckCircle2 className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600 mb-2" />
-                    <p className="font-medium text-xs">No notifications to display</p>
-                    <p className="text-[11px] mt-0.5">All threat feeds and operational alerts are caught up</p>
+                    <p className="font-medium text-xs">No alerts to show</p>
+                    <p className="text-[11px] mt-0.5">{ENV.GMAIL_PILOT ? 'Gmail alerts appear here after a scan flags new mail.' : 'New warnings appear as scans complete.'}</p>
                   </div>
                 ) : (
                   filteredNotifications.map((item) => (
                     <div
                       key={item.id}
-                      onClick={() => handleNotificationClick(item)}
                       className={`p-3 flex items-start gap-3 transition-colors cursor-pointer relative group ${
                         item.unread
                           ? 'bg-slate-50/70 dark:bg-slate-800/40 hover:bg-slate-100 dark:hover:bg-slate-800/70'
@@ -468,7 +499,8 @@ export const AppTopBar: React.FC = () => {
                       </div>
 
                       {/* Content */}
-                      <div className="flex-1 min-w-0 pr-4">
+                      <button type="button" onClick={() => handleNotificationClick(item)}
+                        className="min-w-0 flex-1 rounded text-left focus-visible:outline-2 focus-visible:outline-sky-500">
                         <div className="flex items-center justify-between gap-1">
                           <span
                             className={`font-semibold text-xs truncate ${
@@ -484,21 +516,21 @@ export const AppTopBar: React.FC = () => {
                         <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-2 leading-relaxed">
                           {item.message}
                         </p>
-                      </div>
+                      </button>
 
                       {/* Unread indicator dot & dismiss button */}
                       <div className="shrink-0 flex items-center gap-1.5 pt-1">
                         {item.unread && (
                           <span className="w-2 h-2 rounded-full bg-blue-600 dark:bg-sky-400" />
                         )}
-                        <button
+                        {!item.gmailId && <button
                           type="button"
                           onClick={(e) => dismissNotification(item.id, e)}
                           className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 rounded transition-opacity cursor-pointer"
                           title="Dismiss notification"
                         >
                           <X className="w-3 h-3" />
-                        </button>
+                        </button>}
                       </div>
                     </div>
                   ))
@@ -511,11 +543,11 @@ export const AppTopBar: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setShowNotifications(false);
-                    uiStore.navigate('/inbox');
+                    uiStore.navigate(ENV.GMAIL_PILOT ? GMAIL_ROUTE : '/inbox');
                   }}
                   className="text-xs text-blue-600 dark:text-blue-400 hover:text-blue-700 font-semibold cursor-pointer"
                 >
-                  View all in Case Inbox →
+                  {ENV.GMAIL_PILOT ? 'Open Gmail inbox' : 'Open case inbox'} →
                 </button>
               </div>
             </div>

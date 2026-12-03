@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { useInvestigator, investigatorStore } from '../../../stores/investigator-store.ts';
 import { useUI, uiStore } from '../../../stores/ui-store.ts';
 import { useAuth } from '../../../stores/auth-store.ts';
+import { ENV } from '../../../config/env.ts';
+import { useCapabilities } from '../../auth/capabilities.ts';
 import { investigatorRepo } from '../../../api/investigator-repository.ts';
 import {
   Link2,
@@ -16,8 +18,9 @@ import {
 export const CaseActionBar: React.FC = () => {
   const { currentCaseId, caseEvidence } = useInvestigator();
   const auth = useAuth();
-  const tenantId = auth.currentTenant?.id ;
-  const author = auth.currentUser?.name || 'Ankit Sharma (Investigator)';
+  const { canManageEvidence } = useCapabilities();
+  const tenantId = auth.currentTenant?.id;
+  const author = auth.currentUser?.email || 'Analyst';
 
   const [isExporting, setIsExporting] = useState(false);
 
@@ -39,10 +42,17 @@ export const CaseActionBar: React.FC = () => {
     setIsExporting(true);
     try {
       const res = await investigatorRepo.exportForensicReport(currentCaseId, tenantId);
-      uiStore.addToast('success', `Forensic dossier generated: ${res.reportId}`);
-      setTimeout(() => {
+      if (ENV.LOCAL_DEMO) {
         uiStore.navigate('/reports');
-      }, 500);
+        return;
+      }
+      const link = document.createElement('a');
+      link.href = res.downloadUrl;
+      link.download = res.reportId + '.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(res.downloadUrl), 15000);
+    } catch (failure) {
+      uiStore.addToast('error', failure instanceof Error ? failure.message : 'Unable to export the report.');
     } finally {
       setIsExporting(false);
     }
@@ -72,6 +82,7 @@ export const CaseActionBar: React.FC = () => {
           <span>Evidence Ledger</span>
         </button>
 
+        {canManageEvidence && (
         <button
           type="button"
           onClick={handleVerifyAllPending}
@@ -80,7 +91,9 @@ export const CaseActionBar: React.FC = () => {
           <CheckCircle2 className="w-3.5 h-3.5 text-[#08B4ED]" />
           <span>Verify All Evidence</span>
         </button>
+        )}
 
+        {ENV.LOCAL_DEMO && <>
         <button
           type="button"
           onClick={() => investigatorStore.openLinkModal(true)}
@@ -108,6 +121,8 @@ export const CaseActionBar: React.FC = () => {
           <ShieldAlert className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
           <span>Escalate to Fraud/IR</span>
         </button>
+
+        </>}
 
         {/* Primary Action in AShieldER Primary #08B4ED */}
         <button

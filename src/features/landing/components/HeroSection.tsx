@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { uiStore } from '../../../stores/ui-store.ts';
-import { useAuth, authStore } from '../../../stores/auth-store.ts';
+import { useAuth } from '../../../stores/auth-store.ts';
 import { Button } from '../../../components/ui/Button.tsx';
 import { ArrowRight, CheckCircle2, LayoutDashboard, Search } from 'lucide-react';
 import { ThreatInvestigatorIllustration } from '../../../components/common/ThreatInvestigatorIllustration.tsx';
@@ -42,18 +42,13 @@ export const HeroSection: React.FC = () => {
   const auth = useAuth();
   const [, setHoveredNode] = useState<ThreatNodeData | null>(null);
 
-  const handleGoToDashboard = async () => {
-    if (!auth.isAuthenticated) {
-      await authStore.login('investigator@ashielder.io', 'demo');
-    }
-    uiStore.navigate('/overview');
+  const handleGoToDashboard = () => {
+    uiStore.navigate(auth.isAuthenticated ? '/overview' : '/login');
   };
 
-  const handleAnalyzeEmail = async () => {
-    if (!auth.isAuthenticated) {
-      await authStore.login('investigator@ashielder.io', 'demo');
-    }
-    uiStore.openWorkflowModal('eml');
+  const handleAnalyzeEmail = () => {
+    if (auth.isAuthenticated) uiStore.openWorkflowModal('eml');
+    else uiStore.navigate('/login');
   };
 
   return (

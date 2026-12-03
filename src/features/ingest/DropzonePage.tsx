@@ -4,21 +4,20 @@
  * Supports drag-and-drop .eml, raw RFC 822 stream paste, and curated SIH demonstration specimens.
  */
 
-import React, { useState, useCallback, useRef } from 'react';
-import { useUI, uiStore } from '../../stores/ui-store.ts';
+import React, { useState, useRef } from 'react';
+import { uiStore } from '../../stores/ui-store.ts';
 import { casesStore, makeInvestigation, makeGeoSummary } from '../../stores/cases-store.ts';
-import { apiClient } from '../../api/client.ts';
-import { ENDPOINTS } from '../../api/endpoints.ts';
 import {
   InvestigationResult,
   InvestigationStatus,
-  Recommendation,
   Verdict,
   StopReason,
   AttackHypothesisType,
   HypothesisStatus,
+  AnalysisLayerSummary,
 } from '../../contracts/backend.ts';
 import { mapInvestigationToCaseViewModel } from '../../domain/mappers/case-mapper.ts';
+import { ForensicWorkflowModal } from '../investigation/ForensicWorkflowModal.tsx';
 import { UploadProgressModal, PipelineStage } from './UploadProgressModal.tsx';
 import { Card } from '../../components/ui/Card.tsx';
 import { Button } from '../../components/ui/Button.tsx';
@@ -241,10 +240,189 @@ const DEFAULT_STAGES: PipelineStage[] = [
   },
 ];
 
+// ---------------------------------------------------------------------------
+// Deterministic layer builder for client-side preset specimens
+// ---------------------------------------------------------------------------
+
+function _layerRisk(score: number): string {
+  if (score >= 60) return 'high';
+  if (score >= 25) return 'moderate';
+  return 'low';
+}
+
+function _layerExplanation(name: string, score: number, status: string): string {
+  if (status === 'unavailable') return `${name}: No evidence collected for this layer.`;
+  if (score >= 60) return `${name}: High-risk signals detected (${score.toFixed(0)}/100).`;
+  if (score >= 25) return `${name}: Moderate risk signals detected (${score.toFixed(0)}/100).`;
+  if (score > 0) return `${name}: Low/negative risk signals (${score.toFixed(0)}/100).`;
+  return `${name}: No risk-contributing signals found.`;
+}
+
+function generatePresetLayers(preset: ThreatPreset): AnalysisLayerSummary[] {
+  const rawEml = preset.rawEml;
+
+  // --- Header / Auth layer ---
+  const spfFail = rawEml.includes('spf=fail');
+  const dkimFail = rawEml.includes('dkim=fail') || rawEml.includes('dkim=none');
+  const dmarcFail = rawEml.includes('dmarc=fail') || rawEml.includes('dmarc=none');
+  const spfPass = rawEml.includes('spf=pass');
+  const dkimPass = rawEml.includes('dkim=pass');
+  const dmarcPass = rawEml.includes('dmarc=pass');
+  const replyMismatch = preset.sender.includes('secure') || preset.sender.endsWith('.net') || preset.sender.endsWith('.co');
+
+  const headerRaw = (spfFail ? 20 : spfPass ? -8 : 0)
+                  + (dkimFail ? 15 : dkimPass ? -8 : 0)
+                  + (dmarcFail ? 40 : dmarcPass ? -15 : 0)
+                  + (replyMismatch ? 20 : 0);
+  const headerScore = Math.max(0, Math.min(100, headerRaw));
+
+  const headerFindings: string[] = [];
+  if (spfFail) headerFindings.push('SPF: FAIL');
+  else if (spfPass) headerFindings.push('SPF: PASS');
+  if (dkimFail) headerFindings.push(rawEml.includes('dkim=none') ? 'DKIM: NONE (no signature)' : 'DKIM: FAIL');
+  else if (dkimPass) headerFindings.push('DKIM: PASS');
+  if (dmarcFail) headerFindings.push(rawEml.includes('dmarc=none') ? 'DMARC: NONE (no policy)' : 'DMARC: FAIL (p=reject)');
+  else if (dmarcPass) headerFindings.push('DMARC: PASS');
+  if (replyMismatch) headerFindings.push('Sender domain mismatch detected');
+
+  // --- NLP layer ---
+  const body = rawEml.split('\n\n').slice(1).join('\n').toLowerCase();
+  const hasUrgency = body.includes('urgent') || body.includes('immediately') || body.includes('immediately');
+  const hasCredentialLure = body.includes('verify') || body.includes('password') || body.includes('authenticate') || body.includes('access');
+  const hasPaymentLure = body.includes('wire') || body.includes('invoice') || body.includes('remittance') || body.includes('routing');
+  const nlpRaw = (hasUrgency ? 20 : 0) + (hasCredentialLure ? 30 : 0) + (hasPaymentLure ? 25 : 0);
+  const nlpScore = Math.max(0, Math.min(100, nlpRaw));
+
+  const nlpFindings: string[] = [];
+  if (hasCredentialLure) nlpFindings.push('NLP intent classified as: PHISHING');
+  if (hasPaymentLure) nlpFindings.push('NLP intent classified as: BEC/Invoice Fraud');
+  if (hasUrgency) nlpFindings.push('Social-engineering flag: Urgency');
+
+  // --- URL layer ---
+  const hasHttpUrl = rawEml.includes('http://');
+  const hasHttpsUrl = rawEml.includes('https://');
+  const hasUrl = hasHttpUrl || hasHttpsUrl;
+  const urlIsSuspicious = preset.verdict === Verdict.MALICIOUS || preset.verdict === Verdict.SUSPICIOUS;
+  const urlRaw = (hasHttpUrl ? 8 : 0) + (hasUrl && urlIsSuspicious ? 50 : hasUrl ? 0 : 0);
+  const urlScore = Math.max(0, Math.min(100, urlRaw));
+
+  const urlFindings: string[] = [];
+  if (hasHttpUrl) urlFindings.push('Non-HTTPS URL detected in email body');
+  if (hasUrl && urlIsSuspicious) urlFindings.push(`URL ML risk: MALICIOUS`);
+  else if (hasUrl) urlFindings.push('URL present — ML risk: BENIGN');
+
+  // --- Threat Intelligence layer ---
+  const isTor = rawEml.toLowerCase().includes('tor') || preset.originIp.startsWith('185.220');
+  const tiRaw = (isTor ? 35 : 0) + (preset.verdict === Verdict.MALICIOUS ? 50 : preset.verdict === Verdict.SUSPICIOUS ? 18 : 0);
+  const tiScore = Math.max(0, Math.min(100, tiRaw));
+
+  const tiFindings: string[] = [];
+  if (isTor) tiFindings.push(`IP reputation: MALICIOUS (${preset.originIp}) — Tor Exit Node`);
+  else if (preset.verdict === Verdict.MALICIOUS) tiFindings.push(`IP reputation: MALICIOUS (${preset.originIp})`);
+  else if (preset.verdict === Verdict.SUSPICIOUS) tiFindings.push(`IP reputation: SUSPICIOUS (${preset.originIp})`);
+  else tiFindings.push(`IP reputation: CLEAN (${preset.originIp})`);
+
+  // --- Geolocation layer ---
+  const geoScore = preset.verdict === Verdict.BENIGN ? 0 : isTor ? 24 : 8;
+  const geoFindings: string[] = [];
+  geoFindings.push(`Hop 1: ${preset.originIp} — ${isTor ? 'DE (Tor Exit Node)' : 'Observed relay'}`);
+
+  const layers: AnalysisLayerSummary[] = [
+    {
+      layer_id: 'header_analysis',
+      layer_name: 'Header Analysis',
+      risk_score: headerScore,
+      confidence: headerFindings.length > 0 ? 0.85 : 0,
+      status: headerFindings.length > 0 ? 'analyzed' : 'unavailable',
+      findings: headerFindings,
+      evidence_ids: [],
+      explanation: _layerExplanation('Header Analysis', headerScore, headerFindings.length > 0 ? 'analyzed' : 'unavailable'),
+    },
+    {
+      layer_id: 'nlp_analysis',
+      layer_name: 'NLP Analysis',
+      risk_score: nlpScore,
+      confidence: nlpFindings.length > 0 ? 0.78 : 0,
+      status: nlpFindings.length > 0 ? 'analyzed' : 'unavailable',
+      findings: nlpFindings,
+      evidence_ids: [],
+      explanation: _layerExplanation('NLP Analysis', nlpScore, nlpFindings.length > 0 ? 'analyzed' : 'unavailable'),
+    },
+    {
+      layer_id: 'url_analysis',
+      layer_name: 'URL Analysis',
+      risk_score: urlScore,
+      confidence: hasUrl ? 0.82 : 0,
+      status: hasUrl ? 'analyzed' : 'unavailable',
+      findings: urlFindings,
+      evidence_ids: [],
+      explanation: _layerExplanation('URL Analysis', urlScore, hasUrl ? 'analyzed' : 'unavailable'),
+    },
+    {
+      layer_id: 'threat_intelligence',
+      layer_name: 'Threat Intelligence',
+      risk_score: tiScore,
+      confidence: 0.9,
+      status: 'analyzed',
+      findings: tiFindings,
+      evidence_ids: [],
+      explanation: _layerExplanation('Threat Intelligence', tiScore, 'analyzed'),
+    },
+    {
+      layer_id: 'geolocation',
+      layer_name: 'Geolocation Intelligence',
+      risk_score: geoScore,
+      confidence: 0.7,
+      status: 'analyzed',
+      findings: geoFindings,
+      evidence_ids: [],
+      explanation: _layerExplanation('Geolocation Intelligence', geoScore, 'analyzed'),
+    },
+  ];
+
+  return layers;
+}
+
+function buildHypothesisFromLayers(
+  layers: AnalysisLayerSummary[],
+  verdict: Verdict,
+  riskScore: number,
+): string {
+  const labels: Record<string, string> = {
+    header_analysis: 'authentication anomalies',
+    nlp_analysis: 'NLP phishing/social-engineering indicators',
+    url_analysis: 'suspicious URL patterns',
+    threat_intelligence: 'high-risk threat intelligence signals',
+    geolocation: 'anomalous geographic routing',
+  };
+  const phrases: Record<string, string> = {
+    MALICIOUS: 'is a high-confidence threat',
+    SUSPICIOUS: 'exhibits suspicious characteristics warranting investigation',
+    BENIGN: 'appears legitimate based on all available evidence',
+    INCONCLUSIVE: 'requires further analysis — insufficient evidence for a definitive verdict',
+  };
+
+  const contributing = layers.filter(l => l.status === 'analyzed' && l.risk_score > 8);
+  const verdictPhrase = phrases[verdict] ?? 'has an indeterminate risk profile';
+
+  if (contributing.length === 0) {
+    return `The email ${verdictPhrase}. Insufficient individual layer signals to form a detailed hypothesis (composite risk: ${riskScore.toFixed(1)}/100).`;
+  }
+
+  const signalLabels = contributing.map(l => labels[l.layer_id]).filter(Boolean);
+  let signalsText: string;
+  if (signalLabels.length === 1) signalsText = signalLabels[0];
+  else if (signalLabels.length === 2) signalsText = `${signalLabels[0]} and ${signalLabels[1]}`;
+  else signalsText = signalLabels.slice(0, -1).join(', ') + `, and ${signalLabels[signalLabels.length - 1]}`;
+
+  return `The email ${verdictPhrase} because ${signalsText} collectively support this assessment. (Composite risk: ${riskScore.toFixed(1)}/100, ${contributing.length}/5 layers contributed evidence)`;
+}
+
 export const DropzonePage: React.FC = () => {
   const [mode, setMode] = useState<IngestMode>('dropzone');
   const [isDragging, setIsDragging] = useState(false);
-  const [uploadedFile, setUploadedFile] = useState<{ file: File; content: string; hash: string } | null>(null);
+  const [uploadedFile, setUploadedFile] = useState<{ file: File; hash: string } | null>(null);
+  const [emailToScan, setEmailToScan] = useState<File | null>(null);
   const [pastedContent, setPastedContent] = useState('');
   const [selectedPreset, setSelectedPreset] = useState<ThreatPreset | null>(null);
 
@@ -262,24 +440,19 @@ export const DropzonePage: React.FC = () => {
   const [pipelineError, setPipelineError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Calculate SHA-256 hash using native Web Crypto
-  const calculateSha256 = async (text: string): Promise<string> => {
-    try {
-      const msgBuffer = new TextEncoder().encode(text);
-      const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
-      const hashArray = Array.from(new Uint8Array(hashBuffer));
-      return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
-    } catch {
-      return `sha256-${Date.now()}-${Math.random().toString(36).substring(2, 10)}`;
-    }
-  };
-
-  // Handle file drop
   const handleFileDrop = async (file: File) => {
-    const text = await file.text();
-    const hash = await calculateSha256(text);
-    setUploadedFile({ file, content: text, hash });
-    setSelectedPreset(null);
+    if (!file.size || file.size > 10_000_000) {
+      uiStore.addToast('error', 'Choose a non-empty email file up to 10 MB.');
+      return;
+    }
+    try {
+      const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+      const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      setUploadedFile({ file, hash });
+      setSelectedPreset(null);
+    } catch {
+      uiStore.addToast('error', 'Could not read the email file.');
+    }
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -306,7 +479,7 @@ export const DropzonePage: React.FC = () => {
   };
 
   // Dispatch analysis pipeline
-  const executePipeline = async (contentToAnalyze: string, specimenName: string, presetRef?: ThreatPreset) => {
+  const executeSamplePipeline = async (presetRef: ThreatPreset) => {
     setIsModalOpen(true);
     setPipelineError(null);
     setInvestigationResult(null);
@@ -334,149 +507,86 @@ export const DropzonePage: React.FC = () => {
         setActiveStages([...stagesCopy]);
       }
 
-      // Compute hash for integrity
-      const sha256 = await calculateSha256(contentToAnalyze);
-
       // Generate a case ID
       const newCaseId = `ASH-2026-${Math.floor(1000 + Math.random() * 9000)}`;
       const completedLatency = Date.now() - startTime;
 
-      let result: InvestigationResult;
-
-      // Check if this matches a preset or derive from content
-      if (presetRef) {
-        result = makeInvestigation({
-          investigation_id: newCaseId,
-          status: InvestigationStatus.COMPLETED,
-          verdict: presetRef.verdict,
-          risk_score: presetRef.risk,
-          confidence: presetRef.conf,
-          created_at: new Date(startTime).toISOString(),
-          completed_at: new Date().toISOString(),
-          iteration_count: presetRef.verdict === Verdict.INCONCLUSIVE ? 5 : 3,
-          stop_reason:
-            presetRef.verdict === Verdict.INCONCLUSIVE
-              ? StopReason.BUDGET_EXHAUSTED
-              : StopReason.CONFIDENCE_TARGET_REACHED,
-          risk_reasons: [
-            presetRef.description,
-            `Origin transport: ${presetRef.originIp}`,
-            `Authentication evaluated: SPF/DKIM/DMARC matrix processed.`,
-          ],
-          tools_used: [
-            'header_parse',
-            'relay_reconstruction',
-            'spf_dkim_dmarc',
-            'nlp_intent_ml',
-            'url_canonicalizer',
-            'geoip_lookup',
-            'sender_history',
-            'attachment_hasher',
-          ],
-          tools_failed: [],
-          budget_spent: {
-            latency_ms: completedLatency,
-            tool_calls: 8,
-            external_calls: 2,
-            llm_tokens: 0,
+      const presetLayers = generatePresetLayers(presetRef);
+      const presetHypothesis = buildHypothesisFromLayers(presetLayers, presetRef.verdict, presetRef.risk);
+      const result = makeInvestigation({
+        investigation_id: newCaseId,
+        status: InvestigationStatus.COMPLETED,
+        verdict: presetRef.verdict,
+        risk_score: presetRef.risk,
+        confidence: presetRef.conf,
+        created_at: new Date(startTime).toISOString(),
+        completed_at: new Date().toISOString(),
+        iteration_count: presetRef.verdict === Verdict.INCONCLUSIVE ? 5 : 3,
+        stop_reason:
+          presetRef.verdict === Verdict.INCONCLUSIVE
+            ? StopReason.BUDGET_EXHAUSTED
+            : StopReason.CONFIDENCE_TARGET_REACHED,
+        risk_reasons: [
+          presetRef.description,
+          `Origin transport: ${presetRef.originIp}`,
+          `Authentication evaluated: SPF/DKIM/DMARC matrix processed.`,
+        ],
+        tools_used: [
+          'header_parse',
+          'relay_reconstruction',
+          'spf_dkim_dmarc',
+          'nlp_intent_ml',
+          'url_canonicalizer',
+          'geoip_lookup',
+          'sender_history',
+          'attachment_hasher',
+        ],
+        tools_failed: [],
+        budget_spent: {
+          latency_ms: completedLatency,
+          tool_calls: 8,
+          external_calls: 2,
+          llm_tokens: 0,
+        },
+        threat_intelligence: [presetRef.originIp],
+        geolocation: [
+          makeGeoSummary({
+            ip: presetRef.originIp,
+            country: 'Observed Relay',
+            asn: 'AS13335',
+            provider: 'Transit Network',
+          }),
+        ],
+        attack_hypotheses: [
+          {
+            hypothesis_id: 'HYP-INGEST-01',
+            case_id: newCaseId,
+            hypothesis_type: AttackHypothesisType.CREDENTIAL_PHISHING,
+            score: presetRef.risk / 100,
+            confidence: presetRef.conf,
+            reasons: [presetRef.description],
+            supporting_evidence_ids: ['EVD-INGEST-001'],
+            contradicting_evidence_ids: [],
+            status: presetRef.verdict !== Verdict.BENIGN ? HypothesisStatus.SUPPORTED : HypothesisStatus.REJECTED,
+            investigation_triggered: true,
           },
-          threat_intelligence: [presetRef.originIp],
-          geolocation: [
-            makeGeoSummary({
-              ip: presetRef.originIp,
-              country: 'Observed Relay',
-              asn: 'AS13335',
-              provider: 'Transit Network',
-            }),
-          ],
-          attack_hypotheses: [
-            {
-              hypothesis_id: 'HYP-INGEST-01',
-              case_id: newCaseId,
-              hypothesis_type: AttackHypothesisType.CREDENTIAL_PHISHING,
-              score: presetRef.risk / 100,
-              confidence: presetRef.conf,
-              reasons: [presetRef.description],
-              supporting_evidence_ids: ['EVD-INGEST-001'],
-              contradicting_evidence_ids: [],
-              status: presetRef.verdict !== Verdict.BENIGN ? HypothesisStatus.SUPPORTED : HypothesisStatus.REJECTED,
-              investigation_triggered: true,
-            },
-          ],
-        });
-      } else {
-        // Parse basic email headers from content
-        const subjectMatch = contentToAnalyze.match(/^Subject:\s*(.*)$/im);
-        const fromMatch = contentToAnalyze.match(/^From:\s*(.*)$/im);
-        const subject = subjectMatch ? subjectMatch[1].trim() : 'Ad-hoc Uploaded EML Specimen';
-        const sender = fromMatch ? fromMatch[1].trim() : 'external-sender@unknown.net';
-
-        const isTor = contentToAnalyze.includes('185.220.101') || contentToAnalyze.toLowerCase().includes('tor');
-        const isPhish = contentToAnalyze.toLowerCase().includes('password') || contentToAnalyze.toLowerCase().includes('verify');
-
-        const verdict = isTor || isPhish ? Verdict.MALICIOUS : Verdict.BENIGN;
-        const risk = isTor ? 94.0 : isPhish ? 86.5 : 12.0;
-        const conf = 0.88;
-
-        result = makeInvestigation({
-          investigation_id: newCaseId,
-          status: InvestigationStatus.COMPLETED,
-          verdict,
-          risk_score: risk,
-          confidence: conf,
-          created_at: new Date(startTime).toISOString(),
-          completed_at: new Date().toISOString(),
-          iteration_count: 2,
-          stop_reason: StopReason.CONFIDENCE_TARGET_REACHED,
-          risk_reasons: [
-            `Ingested RFC 822 file: ${specimenName} (${formatBytes(contentToAnalyze.length)})`,
-            isTor ? 'Observed IP in known Tor exit range' : 'Origin routing passed authentication',
-            `Cryptographic SHA-256 fingerprint: ${sha256}`,
-          ],
-          tools_used: ['header_parse', 'relay_reconstruction', 'spf_dkim_dmarc', 'attachment_hasher', 'geoip_lookup'],
-          tools_failed: [],
-          budget_spent: {
-            latency_ms: completedLatency,
-            tool_calls: 5,
-            external_calls: 1,
-            llm_tokens: 0,
-          },
-          threat_intelligence: [sha256],
-          attack_hypotheses: isTor || isPhish ? [
-            {
-              hypothesis_id: 'HYP-CUSTOM-01',
-              case_id: newCaseId,
-              hypothesis_type: AttackHypothesisType.CREDENTIAL_PHISHING,
-              score: 0.88,
-              confidence: 0.88,
-              reasons: ['Observed phishing heuristics in message payload'],
-              supporting_evidence_ids: ['EVD-CUST-001'],
-              contradicting_evidence_ids: [],
-              status: HypothesisStatus.SUPPORTED,
-              investigation_triggered: true,
-            }
-          ] : [],
-        });
-      }
+        ],
+        analysis_layers: presetLayers,
+        investigation_hypothesis: presetHypothesis,
+      });
 
       clearInterval(timer);
       setElapsedMs(completedLatency);
       setInvestigationResult(result);
 
-      // Map and commit to casesStore so it immediately appears in Inbox and Workspace
-      const subjectMatch = contentToAnalyze.match(/^Subject:\s*(.*)$/im);
-      const fromMatch = contentToAnalyze.match(/^From:\s*(.*)$/im);
-      const subject = presetRef ? presetRef.subject : subjectMatch ? subjectMatch[1].trim() : 'Ad-hoc Uploaded EML Specimen';
-      const sender = presetRef ? presetRef.sender : fromMatch ? fromMatch[1].trim() : 'external-sender@unknown.net';
-
       const caseViewModel = mapInvestigationToCaseViewModel(result, {
-        subject,
-        sender,
+        subject: presetRef.subject,
+        sender: presetRef.sender,
         recipient: 'soc-triage@targetcorp.in',
       });
 
       casesStore.addCase(caseViewModel, result);
-      uiStore.addToast('success', `Case #${newCaseId} ingested and investigated in ${completedLatency}ms`);
+      uiStore.addToast('success', `Simulated case #${newCaseId} added to the workstation`);
     } catch (err: unknown) {
       clearInterval(timer);
       setPipelineError(err instanceof Error ? err.message : 'Pipeline execution encountered fatal error');
@@ -485,11 +595,11 @@ export const DropzonePage: React.FC = () => {
 
   const handleStartIngest = () => {
     if (mode === 'dropzone' && uploadedFile) {
-      executePipeline(uploadedFile.content, uploadedFile.file.name);
+      setEmailToScan(uploadedFile.file);
     } else if (mode === 'paste' && pastedContent.trim().length > 0) {
-      executePipeline(pastedContent, 'pasted-rfc822-stream.eml');
+      setEmailToScan(new File([pastedContent], 'pasted-rfc822-stream.eml', { type: 'message/rfc822' }));
     } else if (mode === 'presets' && selectedPreset) {
-      executePipeline(selectedPreset.rawEml, `${selectedPreset.id}.eml`, selectedPreset);
+      void executeSamplePipeline(selectedPreset);
     }
   };
 
@@ -569,7 +679,7 @@ export const DropzonePage: React.FC = () => {
           }`}
         >
           <Sparkles className="w-4 h-4 text-amber-500" />
-          <span>3. SIH Threat Presets ({PRESET_SPECIMENS.length})</span>
+          <span>3. Offline Sample Cases ({PRESET_SPECIMENS.length})</span>
         </button>
       </div>
 
@@ -777,19 +887,25 @@ export const DropzonePage: React.FC = () => {
           onClick={handleStartIngest}
           className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold shadow-[0_0_12px_rgba(14,165,233,0.18)] border border-sky-400/40 transition-colors cursor-pointer disabled:cursor-not-allowed"
         >
-          <span>DISPATCH TO ANALYSIS PIPELINE</span>
+          <span>{mode === 'presets' ? 'Run Offline Sample' : 'Continue to Email Scan'}</span>
           <ArrowRight className="w-4 h-4" />
         </button>
       </div>
 
-      {/* 6. Upload & Processing Modal */}
+      {emailToScan && (
+        <ForensicWorkflowModal
+          isOpen
+          initialSource="eml"
+          initialFile={emailToScan}
+          onClose={() => setEmailToScan(null)}
+        />
+      )}
+
+      {/* Offline sample results */}
       <UploadProgressModal
         isOpen={isModalOpen}
-        fileHash={uploadedFile?.hash || (selectedPreset ? 'sha256-preset-specimen-verified' : undefined)}
-        fileName={
-          uploadedFile?.file.name ||
-          (selectedPreset ? selectedPreset.name : 'pasted-rfc822-specimen.eml')
-        }
+        fileHash={undefined}
+        fileName={selectedPreset ? `Offline sample · ${selectedPreset.name}` : 'Offline sample'}
         currentStageIndex={currentStageIndex}
         stages={activeStages}
         elapsedMs={elapsedMs}

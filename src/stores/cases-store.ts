@@ -1,3 +1,4 @@
+import { authStore } from './auth-store.ts';
 /**
  * ASHIELDER Case Repository & Triage Queue Store
  * Manages reactive case inventory, filtering, sorting, keyboard focus, and multi-selection.
@@ -127,6 +128,8 @@ export function makeInvestigation(
     tools_failed: partial.tools_failed || [],
     iteration_count: partial.iteration_count || 2,
     audit_chain_last_hash: partial.audit_chain_last_hash || 'hash_sha256_audit_block_initial',
+    analysis_layers: partial.analysis_layers || [],
+    investigation_hypothesis: partial.investigation_hypothesis ?? null,
   };
 }
 
@@ -905,17 +908,25 @@ function createDefaultDemonstrationCases(): {
   return { cases, investigations };
 }
 
+function accountScope(): string {
+  const auth = authStore.getSnapshot();
+  return auth.token === 'local-demo' ? 'demo' : auth.currentUser?.id ?? 'signed-out';
+}
+
+let storageScope = accountScope();
+
 function loadPersistedState(): {
   cases: CaseViewModel[];
   investigations: Record<string, InvestigationResult>;
 } {
+  if (storageScope !== 'demo') return { cases: [], investigations: {} };
   try {
-    const rawCases = localStorage.getItem(STORAGE_KEY);
-    const rawInvs = localStorage.getItem(INVESTIGATIONS_KEY);
+    const rawCases = localStorage.getItem(STORAGE_KEY + ':' + storageScope);
+    const rawInvs = localStorage.getItem(INVESTIGATIONS_KEY + ':' + storageScope);
     if (rawCases && rawInvs) {
       const parsedCases = JSON.parse(rawCases);
       const parsedInvs = JSON.parse(rawInvs);
-      if (Array.isArray(parsedCases) && parsedCases.length > 0) {
+      if (Array.isArray(parsedCases)) {
         
         // Ensure all loaded investigation results are normalized
         // to prevent `TypeError: Cannot read properties of undefined (reading 'map')`
@@ -955,9 +966,10 @@ function loadPersistedState(): {
 }
 
 function persistState(cases: CaseViewModel[], investigations: Record<string, InvestigationResult>): void {
+  if (storageScope !== 'demo') return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(cases));
-    localStorage.setItem(INVESTIGATIONS_KEY, JSON.stringify(investigations));
+    localStorage.setItem(STORAGE_KEY + ':' + storageScope, JSON.stringify(cases));
+    localStorage.setItem(INVESTIGATIONS_KEY + ':' + storageScope, JSON.stringify(investigations));
   } catch (e) {
     console.warn('Failed to write cases to localStorage', e);
   }
@@ -987,6 +999,20 @@ const caseListeners = new Set<() => void>();
 function notifyCases() {
   caseListeners.forEach((listener) => listener());
 }
+
+authStore.subscribe(() => {
+  const scope = accountScope();
+  if (scope === storageScope) return;
+  storageScope = scope;
+  currentCasesState = {
+    ...currentCasesState,
+    ...loadPersistedState(),
+    selectedCaseIds: new Set<string>(),
+    focusedIndex: 0,
+    searchQuery: '',
+  };
+  notifyCases();
+});
 
 export const casesStore = {
   getSnapshot(): CasesState {

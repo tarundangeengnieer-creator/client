@@ -394,12 +394,15 @@ export interface GeoLocationSummary {
   ip: string;
   hop_position: number;
   hostname?: string | null;
+  receiving_hostname?: string | null;
   timestamp?: string | null;
   country?: string | null;
   country_code?: string | null;
   region?: string | null;
   city?: string | null;
   asn?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   provider?: string | null;
   source: string;
   success: boolean;
@@ -419,6 +422,22 @@ export interface ContentAnalysisSummary {
   execution_mode: string;
   evidence_ids: EvidenceId[];
   unavailable_reason?: string | null;
+}
+
+/**
+ * One intelligence layer's contribution to the overall investigation.
+ * Five layers: header_analysis, nlp_analysis, url_analysis,
+ *              threat_intelligence, geolocation.
+ */
+export interface AnalysisLayerSummary {
+  layer_id: string;         // e.g. "header_analysis"
+  layer_name: string;       // e.g. "Header Analysis"
+  risk_score: number;       // 0–100 layer-specific risk
+  confidence: number;       // 0–1
+  status: string;           // "analyzed" | "unavailable" | "partial"
+  findings: string[];       // Key findings (human-readable)
+  evidence_ids: EvidenceId[];
+  explanation: string;      // One-line summary of this layer's contribution
 }
 
 export interface InvestigationResult {
@@ -451,6 +470,9 @@ export interface InvestigationResult {
   iteration_count: number;
   reasoning_artifact?: Record<string, unknown> | null;
   audit_chain_last_hash: string;
+  // Multi-layer intelligence correlation
+  analysis_layers: AnalysisLayerSummary[];
+  investigation_hypothesis?: string | null;
 }
 
 // ---------------------------------------------------------------------------

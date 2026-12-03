@@ -3,7 +3,8 @@ export enum Role {
   INVESTIGATOR = 'INVESTIGATOR',
   IT_ADMIN = 'IT_ADMIN',
   FRAUD_IR = 'FRAUD_IR',
-  ADMIN = 'ADMIN'
+  ADMIN = 'ADMIN',
+  VIEWER = 'VIEWER'
 }
 
 export const RoleLabels: Record<Role, string> = {
@@ -11,7 +12,8 @@ export const RoleLabels: Record<Role, string> = {
   [Role.INVESTIGATOR]: 'Investigator',
   [Role.IT_ADMIN]: 'IT Admin',
   [Role.FRAUD_IR]: 'Fraud / IR',
-  [Role.ADMIN]: 'Admin'
+  [Role.ADMIN]: 'Admin',
+  [Role.VIEWER]: 'Viewer'
 };
 
 export type Permission = 
@@ -41,6 +43,7 @@ export type Permission =
   | 'system.manage';
 
 export const RolePermissions: Record<Role, Permission[]> = {
+  [Role.VIEWER]: ['dashboard.view', 'cases.view', 'evidence.view', 'reports.view', 'investigation.view'],
   [Role.SOC_ANALYST]: [
     'dashboard.view',
     'soc.view',

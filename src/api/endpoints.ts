@@ -5,9 +5,17 @@
 
 export const ENDPOINTS = {
   HEALTH: '/health',
+  READINESS: '/readyz',
+  USERS: '/api/v1/users/',
+  USER_ROLE: (id: string) => `/api/v1/users/${encodeURIComponent(id)}/role`,
+  CASE_STATUS: (id: string) => `/api/v1/cases/${encodeURIComponent(id)}/status`,
+  CASE_AUDIT: (id: string) => `/api/v1/cases/${encodeURIComponent(id)}/audit`,
+  INTEGRATIONS: '/api/v1/integrations/status',
+  MESSAGE_SCAN: '/api/v1/messages/scan',
 
   // Auth & Users
   LOGIN: '/api/v1/users/login',
+  SIGNUP: '/api/v1/users/signup',
   REGISTER: '/api/v1/users/register',
   ME: '/api/v1/users/me',
 
@@ -29,9 +37,11 @@ export const ENDPOINTS = {
   INVESTIGATION_REASON: (id: string) => `/api/v1/investigations/${encodeURIComponent(id)}/reason`,
 
   // Evidence actions
+  EVIDENCE_DETAIL: (id: string) => `/api/v1/evidence/${encodeURIComponent(id)}`,
   EVIDENCE_ANNOTATE: (evidenceId: string) => `/api/v1/evidence/${encodeURIComponent(evidenceId)}/annotate`,
   EVIDENCE_VERIFY: (evidenceId: string) => `/api/v1/evidence/${encodeURIComponent(evidenceId)}/verify`,
 
   // Threat Intelligence
+  THREAT_INTEL_LOOKUP: '/api/v1/threat-intel/lookup',
   THREAT_INTEL: (indicator: string) => `/api/v1/threat-intel/${encodeURIComponent(indicator)}`,
 } as const;

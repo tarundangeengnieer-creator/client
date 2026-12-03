@@ -22,11 +22,22 @@ export async function runShellValidation(): Promise<{ passed: number; failed: nu
   }
 
   // 1. Auth Store Tests
-  await authStore.login('alice@soc.local', 'password123');
-  const authSnap = authStore.getSnapshot();
-  assert(authSnap.isAuthenticated === true, 'authStore.login sets isAuthenticated to true');
-  assert(authSnap.token !== null, 'authStore.login generates token');
-  assert(authSnap.currentUser?.id === 'usr_soc_01', 'authStore.login sets currentUser correctly');
+  const originalFetch = globalThis.fetch;
+  let status = 401;
+  globalThis.fetch = async () => new Response(JSON.stringify(status === 200
+    ? { access_token: 'test.payload.signature', user_id: 'test-user', email: 'analyst@example.com', role: 'analyst', tenant_id: 'test-tenant' }
+    : { detail: 'Invalid credentials' }), { status, headers: { 'Content-Type': 'application/json' } });
+  try {
+    authStore.logout();
+    assert(!await authStore.login('analyst@example.com', 'wrong'), 'backend rejects invalid credentials');
+    assert(!authStore.getSnapshot().isAuthenticated, 'failed sign-in leaves the session signed out');
+    status = 200;
+    assert(await authStore.login('analyst@example.com', 'test-password'), 'backend session signs in successfully');
+    assert(authStore.getSnapshot().currentUser?.id === 'test-user', 'session uses the backend identity');
+  } finally {
+    authStore.logout();
+    globalThis.fetch = originalFetch;
+  }
 
   // 2. UI Store Navigation & Active Case HUD
   uiStore.navigate('/ingest');

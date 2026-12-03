@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { apiClient } from '../api/client.ts';
 import { ENDPOINTS } from '../api/endpoints.ts';
+import { ENV } from '../config/env.ts';
 import { Role, RoleLabels, RolePermissions, Permission, AuthSession, User, Tenant } from '../features/auth/authConfig.ts';
 
 export interface AuthState {
@@ -31,25 +32,23 @@ function getInitialState(): AuthState {
     // SessionStorage unavailable
   }
 
-  // Default to authoritative Investigator session
-  if (!session) {
-    session = {
-      user: { id: 'usr_inv_01', name: 'Ankit', email: 'ankit.investigator@acme-sec.io' },
-      tenant: { id: 'tnt_acme_soc', name: 'Acme Security Operations' },
-      role: Role.INVESTIGATOR
-    };
-    token = 'ashielder_investigator_jwt_token';
+  const tokenAllowed = token && (token.split('.').length === 3 || (ENV.LOCAL_DEMO && token === 'local-demo'));
+  if (!tokenAllowed || !session) {
+    session = null;
+    token = null;
+    apiClient.clearToken();
+    apiClient.clearApiKey();
   }
 
   return {
-    isAuthenticated: true,
-    currentUser: session.user,
-    currentTenant: session.tenant,
-    currentRole: session.role,
+    isAuthenticated: Boolean(session),
+    currentUser: session?.user ?? null,
+    currentTenant: session?.tenant ?? null,
+    currentRole: session?.role ?? null,
     token,
-    backendHealth: 'healthy',
-    backendLatencyMs: 12,
-    lastPingAt: new Date().toISOString(),
+    backendHealth: 'checking',
+    backendLatencyMs: null,
+    lastPingAt: null,
   };
 }
 
@@ -60,34 +59,28 @@ function notify() {
   listeners.forEach((listener) => listener());
 }
 
-// Development mock users for each role
-const MOCK_USERS: Record<Role, AuthSession> = {
-  [Role.SOC_ANALYST]: {
-    user: { id: 'usr_soc_01', name: 'Alice SOC', email: 'alice@soc.local' },
-    tenant: { id: 'tnt_acme_soc', name: 'Acme Security Operations' },
-    role: Role.SOC_ANALYST
-  },
-  [Role.INVESTIGATOR]: {
-    user: { id: 'usr_inv_01', name: 'Ankit', email: 'ankit.investigator@acme-sec.io' },
-    tenant: { id: 'tnt_acme_soc', name: 'Acme Security Operations' },
-    role: Role.INVESTIGATOR
-  },
-  [Role.IT_ADMIN]: {
-    user: { id: 'usr_ita_01', name: 'Charlie IT', email: 'charlie@soc.local' },
-    tenant: { id: 'tnt_acme_soc', name: 'Acme Security Operations' },
-    role: Role.IT_ADMIN
-  },
-  [Role.FRAUD_IR]: {
-    user: { id: 'usr_fir_01', name: 'Dave Fraud', email: 'dave@soc.local' },
-    tenant: { id: 'tnt_acme_soc', name: 'Acme Security Operations' },
-    role: Role.FRAUD_IR
-  },
-  [Role.ADMIN]: {
-    user: { id: 'usr_adm_01', name: 'Eve Admin', email: 'eve@soc.local' },
-    tenant: { id: 'tnt_acme_soc', name: 'Acme Security Operations' },
-    role: Role.ADMIN
-  }
+const demoSession: AuthSession = {
+  user: { id: 'usr_inv_01', name: 'Demo Investigator', email: 'demo.investigator@example.com' },
+  tenant: { id: 'tnt_acme_soc', name: 'Demo Workspace' },
+  role: Role.INVESTIGATOR,
 };
+
+function setSession(session: AuthSession, token: string) {
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ session, token }));
+  } catch {
+    // The session remains usable until the page is reloaded.
+  }
+  currentState = {
+    ...currentState,
+    isAuthenticated: true,
+    currentUser: session.user,
+    currentTenant: session.tenant,
+    currentRole: session.role,
+    token,
+  };
+  notify();
+}
 
 export const authStore = {
   getSnapshot(): AuthState {
@@ -108,114 +101,39 @@ export const authStore = {
     return () => listeners.delete(listener);
   },
 
-  // Real login integration + mock fallback
-  async login(email: string, password: string): Promise<boolean> {
-    if (!email.trim() || !password.trim()) return false;
-    
-    if (import.meta.env.VITE_API_BASE_URL) {
-      try {
-        const response = await apiClient.post<{
-          access_token: string;
-          token_type: string;
-          expires_in: number;
-          user_id: string;
-          email: string;
-          role: string;
-          tenant_id: string;
-        }>(ENDPOINTS.LOGIN, { email, password });
-
-        apiClient.setToken(response.access_token);
-        
-        const mappedRole = (function mapBackendRole(backendRole: string): Role {
-          switch (backendRole) {
-            case 'admin': return Role.ADMIN;
-            case 'analyst': return Role.INVESTIGATOR;
-            case 'viewer': return Role.SOC_ANALYST;
-            default: return Role.SOC_ANALYST;
-          }
-        })(response.role);
-
-        const session: AuthSession = {
-          user: { id: response.user_id, name: response.email, email: response.email },
-          tenant: { id: response.tenant_id, name: response.tenant_id },
-          role: mappedRole
-        };
-
-        try {
-          sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ session, token: response.access_token }));
-        } catch (e) {
-          console.error('SessionStorage failed', e);
-        }
-
-        currentState = {
-          ...currentState,
-          isAuthenticated: true,
-          currentUser: session.user,
-          currentTenant: session.tenant,
-          currentRole: session.role,
-          token: response.access_token,
-        };
-        notify();
-
-        await authStore.checkHealth();
-        return true;
-      } catch (err) {
-        console.error('Login failed', err);
-        return false;
-      }
-    }
-
-    // Dev mock logic fallback
-    let assignedRole = Role.SOC_ANALYST;
-    if (email.includes('investigator')) assignedRole = Role.INVESTIGATOR;
-    if (email.includes('itadmin')) assignedRole = Role.IT_ADMIN;
-    if (email.includes('fraud')) assignedRole = Role.FRAUD_IR;
-    if (email.includes('admin')) assignedRole = Role.ADMIN;
-    
-    const session = MOCK_USERS[assignedRole];
-    const token = 'mock_jwt_token_' + Date.now();
-
-    try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ session, token }));
-    } catch (e) {
-      console.error('SessionStorage failed', e);
-    }
-
-    apiClient.setApiKey(token);
-    apiClient.setToken(token);
-
-    currentState = {
-      ...currentState,
-      isAuthenticated: true,
-      currentUser: session.user,
-      currentTenant: session.tenant,
-      currentRole: session.role,
-      token,
-    };
-    notify();
-
-    // Verify backend connectivity
-    await authStore.checkHealth();
+  startDemoSession(): boolean {
+    if (!ENV.LOCAL_DEMO) return false;
+    apiClient.clearApiKey();
+    apiClient.clearToken();
+    setSession(demoSession, 'local-demo');
     return true;
   },
-  
-  // Developer helper to switch role instantly
-  devSwitchRole(role: Role) {
-    const session = MOCK_USERS[role];
-    const token = currentState.token || 'mock_jwt_token_' + Date.now();
+
+  async login(email: string, password: string): Promise<boolean> {
+    if (!email.trim() || !password) return false;
     try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ session, token }));
-    } catch {}
-    
-    currentState = {
-      ...currentState,
-      isAuthenticated: true,
-      currentUser: session.user,
-      currentTenant: session.tenant,
-      currentRole: session.role,
-      token
-    };
-    notify();
+      const response = await apiClient.post<{
+        access_token: string;
+        user_id: string;
+        email: string;
+        role: string;
+        tenant_id: string;
+      }>(ENDPOINTS.LOGIN, { email: email.trim(), password }, { skipAuth: true });
+      if (typeof response?.access_token !== 'string' || response.access_token.split('.').length !== 3 || !response.user_id) return false;
+      const role = response.role === 'admin' ? Role.ADMIN
+        : response.role === 'analyst' ? Role.INVESTIGATOR : Role.VIEWER;
+      apiClient.clearApiKey();
+      apiClient.setToken(response.access_token);
+      setSession({
+        user: { id: response.user_id, name: response.email, email: response.email },
+        tenant: { id: response.tenant_id, name: response.tenant_id.startsWith('personal-') ? 'Personal Workspace' : response.tenant_id },
+        role,
+      }, response.access_token);
+      void authStore.checkHealth();
+      return true;
+    } catch {
+      return false;
+    }
   },
 
   logout(): void {

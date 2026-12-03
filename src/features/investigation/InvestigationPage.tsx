@@ -2,6 +2,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import { uiStore } from '../../stores/ui-store.ts';
 import { casesStore, useCases } from '../../stores/cases-store.ts';
 import { ForensicWorkflowModal, IngestionSource } from './ForensicWorkflowModal.tsx';
+import { ENV } from '../../config/env.ts';
+import { GMAIL_ROUTE } from '../gmail/gmail-api.ts';
 import { OfficialGmailLogo, OfficialMicrosoftLogo, OfficialOutlookLogo } from '../../components/ui/BrandLogos.tsx';
 import {
   Plus,
@@ -185,7 +187,7 @@ export const InvestigationPage: React.FC = () => {
                 {/* 1. Connect Gmail */}
                 <button
                   type="button"
-                  onClick={() => openModalWithSource('gmail')}
+                  onClick={() => ENV.GMAIL_PILOT ? uiStore.navigate(GMAIL_ROUTE) : openModalWithSource('gmail')}
                   className="w-full flex items-center gap-3 p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-colors text-left group cursor-pointer"
                 >
                   <div className="w-8 h-8 rounded-lg bg-slate-50 dark:bg-slate-800 flex items-center justify-center shrink-0">
@@ -194,10 +196,10 @@ export const InvestigationPage: React.FC = () => {
                   </div>
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-slate-900 dark:text-white leading-tight">
-                      Connect Gmail
+                      {ENV.GMAIL_PILOT ? 'Connect Gmail' : 'Gmail sample'}
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                      Import and analyze emails
+                      Open the sample inbox
                     </p>
                   </div>
                 </button>
@@ -214,7 +216,7 @@ export const InvestigationPage: React.FC = () => {
                   </div>
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-slate-900 dark:text-white leading-tight">
-                      Microsoft
+                      Microsoft 365 sample
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                       Outlook / Office 365
@@ -284,7 +286,7 @@ export const InvestigationPage: React.FC = () => {
             {/* Card 1: Connect Gmail */}
             <div
               id="card-connect-gmail"
-              onClick={() => openModalWithSource('gmail')}
+              onClick={() => ENV.GMAIL_PILOT ? uiStore.navigate(GMAIL_ROUTE) : openModalWithSource('gmail')}
               className="p-5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0e1627] hover:border-blue-300 dark:hover:border-blue-700 hover:shadow-md transition-all cursor-pointer flex flex-col items-center justify-center text-center group"
             >
               <div className="w-10 h-10 rounded-full bg-white dark:bg-[#0e1627] border border-transparent flex items-center justify-center mb-1 group-hover:scale-105 transition-transform">
@@ -292,10 +294,10 @@ export const InvestigationPage: React.FC = () => {
                 <OfficialGmailLogo className="w-5 h-5" />
               </div>
               <h3 className="font-bold text-slate-900 dark:text-white text-xs sm:text-sm mt-2">
-                Connect Gmail
+                {ENV.GMAIL_PILOT ? 'Connect Gmail' : 'Gmail sample'}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-snug">
-                Import and analyze emails from your inbox
+                {ENV.GMAIL_PILOT ? 'View recent mail and investigate scams' : 'Explore simulated Gmail results'}
               </p>
             </div>
 
@@ -310,10 +312,10 @@ export const InvestigationPage: React.FC = () => {
                 <OfficialMicrosoftLogo className="w-5 h-5" />
               </div>
               <h3 className="font-bold text-slate-900 dark:text-white text-xs sm:text-sm mt-2">
-                Connect Microsoft
+                Microsoft 365 sample
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-snug">
-                Outlook / Office 365 integration
+                Explore simulated Microsoft 365 results
               </p>
             </div>
 

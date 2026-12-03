@@ -1,3 +1,4 @@
+import { ENV } from '../../config/env.ts';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useUI, uiStore } from '../../stores/ui-store.ts';
 import { investigatorStore, useInvestigator } from '../../stores/investigator-store.ts';
@@ -155,7 +156,14 @@ export const CaseDetailPage: React.FC = () => {
       import('../../api/endpoints.ts').then(({ ENDPOINTS }) => {
         apiClient
           .post<{ reasoning_status: string; reasoning_result?: Partial<import('../../contracts/backend.ts').ReasoningResult>; reason?: string }>(
-            ENDPOINTS.INVESTIGATION_REASON(caseId)
+            ENDPOINTS.INVESTIGATION_REASON(caseId),
+            ENV.LOCAL_DEMO && investigation ? {
+              verdict: investigation.verdict,
+              risk_score: investigation.risk_score,
+              confidence: investigation.confidence,
+              risk_reasons: investigation.risk_reasons,
+              tools_used: investigation.tools_used,
+            } : undefined,
           )
           .then(raw => {
             if (raw.reasoning_status === 'available' && raw.reasoning_result) {
@@ -1563,7 +1571,7 @@ Authentication-Results: mx.company.com;
                 <div className="flex-1">
                   <p className="text-sm font-bold text-slate-800 dark:text-white">AI Forensic Reasoning Engine</p>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
-                    Groq LLM will analyze the persisted evidence for Case <span className="font-mono text-sky-500">#{caseId}</span> and generate a structured forensic narrative — attack hypotheses, confidence assessment, escalation recommendation, and next actions.
+                    Groq will explain the evidence for Case <span className="font-mono text-sky-500">#{caseId}</span> and generate a structured forensic narrative — attack hypotheses, confidence assessment, escalation recommendation, and next actions.
                   </p>
                   <button
                     type="button"

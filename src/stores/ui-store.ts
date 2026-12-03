@@ -11,6 +11,11 @@ export interface ToastItem {
   type: 'info' | 'success' | 'warning' | 'error';
   message: string;
   durationMs?: number;
+  details?: {
+    title: string;
+    evidence?: string;
+    action: { label: string; onClick: () => void };
+  };
 }
 
 export interface UIState {
@@ -269,9 +274,9 @@ export const uiStore = {
     this.setTheme(nextTheme);
   },
 
-  addToast(type: ToastItem['type'], message: string, durationMs: number = 4000): void {
+  addToast(type: ToastItem['type'], message: string, durationMs: number = 4000, details?: ToastItem['details']): string {
     const id = `toast-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
-    const newToast: ToastItem = { id, type, message, durationMs };
+    const newToast: ToastItem = { id, type, message, durationMs, details };
 
     currentUIState = {
       ...currentUIState,
@@ -282,6 +287,7 @@ export const uiStore = {
     setTimeout(() => {
       uiStore.removeToast(id);
     }, durationMs);
+    return id;
   },
 
   removeToast(id: string): void {

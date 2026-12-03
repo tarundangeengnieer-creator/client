@@ -1,3 +1,4 @@
+import { ENV } from '../../config/env.ts';
 import React, { useEffect, useCallback } from 'react';
 import { useCases, casesStore } from '../../stores/cases-store.ts';
 import { useUI, uiStore } from '../../stores/ui-store.ts';
@@ -69,14 +70,14 @@ export const QuickPeekDrawer: React.FC = () => {
   }, [currentCase]);
 
   const handleQuarantine = useCallback(() => {
-    if (currentCase) {
+    if (ENV.LOCAL_DEMO && currentCase) {
       casesStore.quarantineCase(currentCase.id);
       uiStore.addToast('warning', `Quarantined case #${currentCase.id}`);
     }
   }, [currentCase]);
 
   const handleConfirmMalicious = useCallback(() => {
-    if (currentCase) {
+    if (ENV.LOCAL_DEMO && currentCase) {
       casesStore.confirmMalicious(currentCase.id);
       uiStore.addToast('error', `Marked case #${currentCase.id} as MALICIOUS`);
     }
@@ -432,6 +433,7 @@ export const QuickPeekDrawer: React.FC = () => {
             <span>Open Case Detail Workspace (Enter)</span>
           </button>
 
+          {ENV.LOCAL_DEMO && (
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
@@ -450,6 +452,7 @@ export const QuickPeekDrawer: React.FC = () => {
               <span>Quarantine (Q)</span>
             </button>
           </div>
+          )}
         </div>
       </div>
     </div>

@@ -24,23 +24,7 @@ export class ApiClient {
   private baseUrl: string;
 
   constructor(baseUrl?: string) {
-    this.baseUrl = baseUrl ?? ENV.API_BASE_URL;
-  }
-
-  public getApiKey(): string | null {
-    try {
-      return sessionStorage.getItem('ashielder_api_key');
-    } catch {
-      return null;
-    }
-  }
-
-  public setApiKey(key: string): void {
-    try {
-      sessionStorage.setItem('ashielder_api_key', key);
-    } catch (e) {
-      console.error('Failed to write API key to sessionStorage', e);
-    }
+    this.baseUrl = baseUrl ?? ENV.API_REQUEST_BASE_URL;
   }
 
   public clearApiKey(): void {
@@ -74,27 +58,12 @@ export class ApiClient {
   }
 
   public async request<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
-    const { timeoutMs = 30000, skipAuth = false, headers = {}, ...rest } = options;
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-    const requestHeaders: Record<string, string> = {
-      'X-Request-ID': crypto.randomUUID ? crypto.randomUUID() : `req-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
-      ...(headers as Record<string, string>),
-    };
-
-    if (!skipAuth) {
-      const token = this.getToken();
-      if (token) {
-        requestHeaders['Authorization'] = `Bearer ${token}`;
-      } else {
-        const apiKey = this.getApiKey();
-        if (apiKey) {
-          requestHeaders['X-API-Key'] = apiKey;
-        }
-      }
-    }
+    const { timeoutMs = 30000, skipAuth = false, headers, signal, ...rest } = options;
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const requestHeaders = new Headers(headers);
+    requestHeaders.set('X-Request-ID', globalThis.crypto?.randomUUID?.() ?? `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+    const token = skipAuth ? null : this.getToken();
+    if (token) requestHeaders.set('Authorization', `Bearer ${token}`);
 
     const url = this.baseUrl ? `${this.baseUrl.replace(/\/$/, '')}${endpoint}` : endpoint;
 
@@ -102,10 +71,9 @@ export class ApiClient {
       const response = await fetch(url, {
         ...rest,
         headers: requestHeaders,
-        signal: options.signal || controller.signal,
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
 
-      clearTimeout(timeoutId);
 
       if (!response.ok) {
         await this.handleErrorResponse(response);
@@ -123,12 +91,12 @@ export class ApiClient {
 
       return (await response.text()) as unknown as T;
     } catch (err: unknown) {
-      clearTimeout(timeoutId);
 
       if (err instanceof Error) {
-        if (err.name === 'AbortError') {
+        if (timeout.aborted) {
           throw new NetworkError(`Request timed out after ${timeoutMs}ms`);
         }
+        if (signal?.aborted) throw new NetworkError('Request cancelled');
         if ('code' in err) {
           throw err;
         }
@@ -143,13 +111,11 @@ export class ApiClient {
   }
 
   public async post<T>(endpoint: string, data?: unknown, options?: RequestOptions): Promise<T> {
-    const headers = {
-      'Content-Type': 'application/json',
-      ...((options?.headers as Record<string, string>) || {}),
-    };
+    const headers = new Headers(options?.headers);
+    if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
     return this.request<T>(endpoint, {
       method: 'POST',
-      body: data ? JSON.stringify(data) : undefined,
+      body: data === undefined ? undefined : JSON.stringify(data),
       ...options,
       headers,
     });

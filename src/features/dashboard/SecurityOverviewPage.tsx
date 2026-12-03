@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useUI, uiStore } from '../../stores/ui-store.ts';
-import { useAuth } from '../../stores/auth-store.ts';
+import { ENV } from '../../config/env.ts';
+import { GMAIL_ROUTE } from '../gmail/gmail-api.ts';
 import { casesStore } from '../../stores/cases-store.ts';
 import { Verdict } from '../../contracts/backend.ts';
 import { DynamicEmailVolumeGraph } from './DynamicEmailVolumeGraph.tsx';
@@ -30,8 +31,6 @@ import {
 } from 'lucide-react';
 
 export const SecurityOverviewPage: React.FC = () => {
-  const auth = useAuth();
-  const username = auth.currentUser?.name || 'Tarun Dange';
   const currentDateFormatted = new Intl.DateTimeFormat('en-US', {
     weekday: 'short',
     month: 'short',
@@ -175,6 +174,7 @@ export const SecurityOverviewPage: React.FC = () => {
             </h1>
             <div className="relative inline-block ml-2">
               <select
+                aria-label="Dashboard date range"
                 value={globalTimeRange}
                 onChange={(e) => setGlobalTimeRange(e.target.value as any)}
                 className="appearance-none pl-3 pr-8 py-1.5 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0c1322] text-xs font-semibold text-slate-700 dark:text-slate-300 shadow-2xs outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
@@ -187,21 +187,22 @@ export const SecurityOverviewPage: React.FC = () => {
               </select>
               <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
-            <button type="button" onClick={() => uiStore.navigate('/inbox')} className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"><Mail className="w-3.5 h-3.5" /><span>Triage Queue</span><span className="ml-0.5 px-1.5 py-0.5 bg-blue-700/80 border border-blue-400/30 text-white rounded-full text-xs font-mono font-bold">24</span></button>
+            <button type="button" onClick={() => ENV.GMAIL_PILOT ? uiStore.navigate(GMAIL_ROUTE) : uiStore.openWorkflowModal('eml')}
+              className="inline-flex items-center gap-2 self-start rounded-lg bg-sky-700 px-3 py-2 text-xs font-semibold text-white hover:bg-sky-600 focus-visible:outline-2 focus-visible:outline-sky-500">
+              <Mail className="size-4" /> {ENV.GMAIL_PILOT ? 'Gmail inbox' : 'Analyze message'}
+            </button>
           </div>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1">
-            Welcome back, <span className="text-slate-800 dark:text-slate-100 font-medium">{username}</span> • CDGI SOC Partition • Security Posture is{' '}
-            <span className={`font-semibold ${activeThreats.postureColor}`}>
-              {activeThreats.posture}
-            </span>{' '}
-            with 24 active cases under triage.
-          </p>
+          <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Review investigation activity and open a scan.</p>
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0 self-start md:self-center">
           <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0c1322] text-xs font-medium text-slate-600 dark:text-slate-400 shadow-2xs"> <Clock className="w-3.5 h-3.5 text-slate-400" /> <span>{currentDateFormatted}</span> </div>
         </div>
       </div>
+
+      <aside className="mb-5 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-950 dark:border-sky-500/25 dark:bg-sky-500/10 dark:text-sky-100">
+        <strong>Sample dashboard.</strong> These figures and charts use example data.
+      </aside>
 
       {/* 1. UNIFIED SEGMENTED KPI METRIC RAIL */}
       <div

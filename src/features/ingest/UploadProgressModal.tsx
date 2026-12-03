@@ -4,7 +4,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { InvestigationResult, Verdict } from '../../contracts/backend.ts';
+import { InvestigationResult, Verdict, AnalysisLayerSummary } from '../../contracts/backend.ts';
 import { Badge, getVerdictBadgeVariant } from '../../components/ui/Badge.tsx';
 import { Button } from '../../components/ui/Button.tsx';
 import { formatLatency, formatScore } from '../../lib/formatters.ts';
@@ -19,6 +19,8 @@ import {
   ExternalLink,
   Mail,
   Terminal,
+  Layers,
+  GitBranch,
 } from 'lucide-react';
 
 export interface PipelineStage {
@@ -43,6 +45,102 @@ interface UploadProgressModalProps {
   onReturnInbox: () => void;
   onRetry: () => void;
 }
+
+// ---------------------------------------------------------------------------
+// CorrelationBreakdown — 5-layer intelligence correlation display
+// ---------------------------------------------------------------------------
+
+const LAYER_ICONS: Record<string, string> = {
+  header_analysis:    '🔐',
+  nlp_analysis:       '🧠',
+  url_analysis:       '🔗',
+  threat_intelligence:'🎯',
+  geolocation:        '🌍',
+};
+
+function layerBarColor(score: number, status: string): string {
+  if (status === 'unavailable') return 'bg-slate-700';
+  if (score >= 60) return 'bg-rose-500';
+  if (score >= 30) return 'bg-amber-500';
+  if (score >= 10) return 'bg-yellow-500';
+  return 'bg-emerald-500';
+}
+
+function layerTextColor(score: number, status: string): string {
+  if (status === 'unavailable') return 'text-slate-500';
+  if (score >= 60) return 'text-rose-400';
+  if (score >= 30) return 'text-amber-400';
+  if (score >= 10) return 'text-yellow-400';
+  return 'text-emerald-400';
+}
+
+interface CorrelationBreakdownProps {
+  layers: AnalysisLayerSummary[];
+  hypothesis: string | null | undefined;
+}
+
+const CorrelationBreakdown: React.FC<CorrelationBreakdownProps> = ({ layers, hypothesis }) => {
+  if (!layers || layers.length === 0) return null;
+
+  return (
+    <div className="mt-4 space-y-3">
+      {/* Section header */}
+      <div className="flex items-center gap-2 text-[10px] font-bold text-slate-400 uppercase tracking-widest border-t border-slate-800 pt-3">
+        <Layers className="w-3.5 h-3.5 text-sky-400" />
+        <span>Multi-Layer Intelligence Correlation</span>
+      </div>
+
+      {/* Layer bars */}
+      <div className="space-y-2">
+        {layers.map((layer) => {
+          const icon = LAYER_ICONS[layer.layer_id] ?? '📊';
+          const barColor = layerBarColor(layer.risk_score, layer.status);
+          const textColor = layerTextColor(layer.risk_score, layer.status);
+          const barWidth = layer.status === 'unavailable' ? '4%' : `${Math.max(4, layer.risk_score)}%`;
+          const topFinding = layer.findings[0] ?? (layer.status === 'unavailable' ? 'No data collected' : 'No risk signals');
+
+          return (
+            <div key={layer.layer_id} className="space-y-0.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="flex items-center gap-1.5 text-slate-300 font-medium">
+                  <span>{icon}</span>
+                  <span>{layer.layer_name}</span>
+                </span>
+                <span className={`font-mono font-bold ${textColor}`}>
+                  {layer.status === 'unavailable' ? '—' : `${layer.risk_score.toFixed(0)}/100`}
+                </span>
+              </div>
+              {/* Risk bar */}
+              <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${barColor}`}
+                  style={{ width: barWidth }}
+                />
+              </div>
+              {/* Top finding */}
+              <p className="text-[10px] text-slate-500 pl-5 truncate">{topFinding}</p>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Investigation Hypothesis */}
+      {hypothesis && (
+        <div className="mt-3 p-3 rounded-lg bg-slate-950 border border-sky-900/50">
+          <div className="flex items-start gap-2">
+            <GitBranch className="w-3.5 h-3.5 text-sky-400 mt-0.5 shrink-0" />
+            <div>
+              <div className="text-[10px] font-bold text-sky-400 uppercase tracking-widest mb-1">
+                Investigation Hypothesis
+              </div>
+              <p className="text-[11px] text-slate-300 leading-relaxed">{hypothesis}</p>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
 export const UploadProgressModal: React.FC<UploadProgressModalProps> = ({
   isOpen,
@@ -208,12 +306,18 @@ export const UploadProgressModal: React.FC<UploadProgressModalProps> = ({
                       PRIMARY FORENSIC SIGNALS
                     </span>
                     <ul className="text-xs text-slate-300 space-y-1 pl-4 list-disc marker:text-rose-400">
-                      {result.risk_reasons.slice(0, 3).map((r, i) => (
+                      {result.risk_reasons.slice(0, 2).map((r, i) => (
                         <li key={i}>{r}</li>
                       ))}
                     </ul>
                   </div>
                 )}
+
+                {/* Multi-layer correlation breakdown */}
+                <CorrelationBreakdown
+                  layers={result.analysis_layers ?? []}
+                  hypothesis={result.investigation_hypothesis}
+                />
               </div>
             </div>
           ) : (
